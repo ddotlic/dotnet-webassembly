@@ -103,8 +103,6 @@ public class Element
             default:
                 throw new ModuleLoadException("Element segment kind must be 0 or 2 for now.", preKindOffset);
         }
-        // this.Index = reader.ReadVarUInt32();
-        // this.initializerExpression = Instruction.ParseInitializerExpression(reader).ToList();
 
         var count = checked((int)reader.ReadVarUInt32());
         var elements = this.elements = [];
