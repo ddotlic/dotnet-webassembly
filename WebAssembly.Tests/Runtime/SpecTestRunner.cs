@@ -296,7 +296,6 @@ static class SpecTestRunner
                             case "invalid lane index":
                                 Assert.ThrowsException<CompilerException>(trapExpected, $"{command.line}");
                                 continue;
-                            case "unknown memory 0":
                             case "constant expression required":
                             case "duplicate export name":
                             case "unknown table":
@@ -310,6 +309,9 @@ static class SpecTestRunner
                                 continue;
                             case "unknown global":
                             case "unknown memory":
+                            case "unknown memory 0":
+                            case "unknown data segment":
+                            case "unknown data segment 1":
                             case "unknown function":
                             case "unknown function 0":
                             case "unknown table 0":

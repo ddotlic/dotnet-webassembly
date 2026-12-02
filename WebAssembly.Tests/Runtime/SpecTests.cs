@@ -18,7 +18,7 @@ public partial class SpecTests
     static readonly bool IsNet5OrHigher = Environment.Version.Major >= 5;
 
     /// <summary>
-    /// Scenarios that cannot run in the tests generated from the WAST files (the SIMD and multi-memory ones), keyed by file name.
+    /// Scenarios that cannot run in the tests generated from the WAST files (the SIMD, multi-memory and bulk memory ones), keyed by file name.
     /// The generated test methods look their skips up here because they have no hand-written body to hold them.
     /// </summary>
     static readonly Dictionary<string, Func<uint, bool>> generatedTestSkips = new()
@@ -34,6 +34,10 @@ public partial class SpecTests
         // 40: an element segment that does not fit grows the table instead of trapping.
         // 66 imports a table that another module exports; 82 and 83 check what that module wrote.
         { "multi-memory_linking3", line => line is 40 or 66 or 82 or 83 },
+
+        // The table half of the bulk memory proposal is not implemented: passive element segments (6), and table.init,
+        // elem.drop and table.copy, which is everything from 199 on.  What comes before, the memory half, runs.
+        { "bulk-memory_bulk", line => line == 6 || line >= 199 },
     };
 
     static Func<uint, bool>? GetGeneratedTestSkips(string name) => generatedTestSkips.GetValueOrDefault(name);

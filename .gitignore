@@ -265,3 +265,5 @@ __pycache__/
 !**/SpecTestData/simd_*/*.wast
 **/SpecTestData/multi-memory_*/*
 !**/SpecTestData/multi-memory_*/*.wast
+**/SpecTestData/bulk-memory_*/*
+!**/SpecTestData/bulk-memory_*/*.wast
