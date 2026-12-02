@@ -426,12 +426,20 @@ public static class Compile
                         // Memories defined here follow the imported ones in the memory index space.
                         for (var i = 0; i < count; i++)
                         {
+                            var preLimitsOffset = reader.Offset;
                             var setFlags = (ResizableLimits.Flags)reader.ReadVarUInt32();
                             memoryPagesMinimum = reader.ReadVarUInt32();
                             if ((setFlags & ResizableLimits.Flags.Maximum) != 0)
-                                memoryPagesMaximum = Math.Min(reader.ReadVarUInt32(), uint.MaxValue / Memory.PageSize);
+                            {
+                                var declaredMaximum = reader.ReadVarUInt32();
+                                ValidateMemoryLimits(memoryPagesMinimum, declaredMaximum, preLimitsOffset);
+                                memoryPagesMaximum = Math.Min(declaredMaximum, uint.MaxValue / Memory.PageSize);
+                            }
                             else
+                            {
+                                ValidateMemoryLimits(memoryPagesMinimum, null, preLimitsOffset);
                                 memoryPagesMaximum = uint.MaxValue / Memory.PageSize;
+                            }
 
                             var memory = CreateMemoryField(exportsBuilder, context.Memories.Count);
                             context.Memories.Add(memory);
@@ -525,10 +533,16 @@ public static class Compile
             if (internalFunctions == null)
                 throw new InvalidOperationException();
 
+            var exportedOverloads = new HashSet<string>();
+
             for (var i = 0; i < exportedFunctions.Length; i++)
             {
                 var exported = exportedFunctions[i];
                 var signature = functionSignatures[exported.Value];
+
+                // Two exports of one name and one signature cannot be told apart, as overloads or otherwise.
+                if (!exportedOverloads.Add($"{exported.Key}\0{string.Join(',', signature.RawParameterTypes)}\0{string.Join(',', signature.RawReturnTypes)}"))
+                    throw new ModuleLoadException($"Duplicate export name \"{exported.Key}\".", reader.Offset);
 
                 var method = exportsBuilder.DefineMethod(
                     NameCleaner.CleanName(exported.Key),
@@ -708,7 +722,9 @@ public static class Compile
                     break;
                 case ExternalKind.Memory:
                     {
+                        var preLimitsOffset = reader.Offset;
                         var limits = new ResizableLimits(reader);
+                        ValidateMemoryLimits(limits.Minimum, limits.Maximum, preLimitsOffset);
 
                         var typedDelegate = typeof(Func<UnmanagedMemory>);
                         var delField = $"➡ {moduleName}::{fieldName}";
@@ -1001,14 +1017,22 @@ public static class Compile
         const MethodAttributes exportedPropertyAttributes = MethodAttributes.Public | MethodAttributes.HideBySig | MethodAttributes.SpecialName | MethodAttributes.Virtual | MethodAttributes.Final;
         var totalExports = reader.ReadVarUInt32();
         var xFunctions = new List<KeyValuePair<string, uint>>((int)Math.Min(int.MaxValue, totalExports));
+        var isFunctionByName = new Dictionary<string, bool>();
 
         for (var i = 0; i < totalExports; i++)
         {
+            var preNameOffset = reader.Offset;
             var name = reader.ReadString(reader.ReadVarUInt32());
             var preKindOffset = reader.Offset;
             var kind = (ExternalKind)reader.ReadByte();
             var preIndexOffset = reader.Offset;
             var index = reader.ReadVarUInt32();
+
+            // Export names have to be unique.  Functions that share a name are let through here because they become
+            // .NET overloads when their signatures differ, which is checked once the signatures are at hand.
+            if (!isFunctionByName.TryAdd(name, kind == ExternalKind.Function) && !(kind == ExternalKind.Function && isFunctionByName[name]))
+                throw new ModuleLoadException($"Duplicate export name \"{name}\".", preNameOffset);
+
             switch (kind)
             {
                 case ExternalKind.Function:
@@ -1383,6 +1407,20 @@ public static class Compile
 
             instanceConstructorIL.Emit(OpCodes.Cpblk);
         }
+    }
+
+    /// <summary>
+    /// Rejects the memory sizes that the specification rules out, whether or not they could be allocated.
+    /// </summary>
+    static void ValidateMemoryLimits(uint minimum, uint? maximum, long offset)
+    {
+        const uint maximumPages = 65536; // 4GiB, the whole of a 32-bit address space.
+
+        if (minimum > maximumPages || maximum > maximumPages)
+            throw new ModuleLoadException($"Memory size must be at most {maximumPages} pages (4GiB).", offset);
+
+        if (minimum > maximum)
+            throw new ModuleLoadException($"Memory size minimum of {minimum} pages must not be greater than its maximum of {maximum}.", offset);
     }
 
     static FieldBuilder CreateFunctionTableField(TypeBuilder exportsBuilder)
