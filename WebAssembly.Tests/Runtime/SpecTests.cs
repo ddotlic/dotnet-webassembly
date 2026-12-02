@@ -37,9 +37,6 @@ public partial class SpecTests
         { "multi-memory_imports0", line => true },
         { "multi-memory_imports3", line => true },
 
-        // As lines 21 and 73 of float_memory: a signalling NaN comes back quiet, 2145386496 instead of 2141192192.
-        { "multi-memory_float_memory0", line => line == 26 },
-
         // 31 imports a table that another module exports, which is not possible; 42 checks what that module wrote.
         { "multi-memory_linking0", line => line is 31 or 42 },
 
@@ -106,12 +103,7 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_br()
     {
-        var skips = new HashSet<uint>
-            {
-                // The JIT compiler encountered invalid IL code or an internal limitation.
-                357, 361, 373, 374, 375, 378, 379, 382, 383, 384, 394, 396, 401, 406, 412, 415, 417,
-            };
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "br"), "br.json", skips.Contains);
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "br"), "br.json");
     }
 
     /// <summary>
@@ -120,13 +112,7 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_br_if()
     {
-        // Each of these calls a function that the JIT refuses: "Common Language Runtime detected an invalid program."
-        var skips = new HashSet<uint>
-            {
-                372, 373, 374, 375, 405, 407, 408, 410, 412, 429, 430, 431, 434, 435, 438, 439, 440,
-                455, 457, 461, 464, 467, 468, 473, 474, 477, 478,
-            };
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "br_if"), "br_if.json", skips.Contains);
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "br_if"), "br_if.json");
     }
 
     /// <summary>
@@ -135,12 +121,7 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_br_table()
     {
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "br_table"), "br_table.json",
-            line => line == 3 || // BranchTable requires all labels to have type Empty, but found Int32.
-            (line >= 1247 && line <= 1426) || // has no method source.
-            line == 1429 || // should have thrown an exception but did not.
-            line == 1502// || // should have thrown an exception but did not.
-        );
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "br_table"), "br_table.json");
     }
 
     /// <summary>
@@ -194,23 +175,10 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_conversions()
     {
-        var skips = new HashSet<uint>
-        {
-            88,  // Arithmetic operation resulted in an overflow
-            89,  // Arithmetic operation resulted in an overflow
-            93,  // No exception thrown. OverflowException exception was expected
-            133, // Arithmetic operation resulted in an overflow
-            134, // Arithmetic operation resulted in an overflow
-            139, // No exception thrown. OverflowException exception was expected
-            183, // Arithmetic operation resulted in an overflow
-            187, // No exception thrown. OverflowException exception was expected
-            229, // Arithmetic operation resulted in an overflow
-            234, // Arithmetic operation resulted in an overflow
-            236  // OverflowException exception was expected
-        };
+        var skips = new HashSet<uint>();
         if (!Environment.Is64BitProcess) // 32-bit JIT operates differently as of .NET Core 3.1.
             skips.UnionWith([454, 455, 470, 471]);
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "conversions"), "conversions.json", skips.Contains);
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "conversions"), "conversions.json", skips.Count == 0 ? null : skips.Contains);
     }
 
     /// <summary>
@@ -305,28 +273,7 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_exports()
     {
-        var skips = new HashSet<uint>
-            {
-                33, // Exception expected but not thrown.
-                37, // Exception expected but not thrown.
-                41, // Exception expected but not thrown.
-                45, // Exception expected but not thrown.
-                49, // Exception expected but not thrown.
-                82, // Exception expected but not thrown.
-                86, // Exception expected but not thrown.
-                90, // Exception expected but not thrown.
-                94, // Exception expected but not thrown.
-                98, // Exception expected but not thrown.
-                130, // Exception expected but not thrown.
-                139, // Exception expected but not thrown.
-                143, // Exception expected but not thrown.
-                147, // Exception expected but not thrown.
-                179, // Exception expected but not thrown.
-                188, // Exception expected but not thrown.
-                192, // Exception expected but not thrown.
-                196, // Exception expected but not thrown.
-            };
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "exports"), "exports.json", skips.Contains);
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "exports"), "exports.json");
     }
 
     /// <summary>
@@ -402,11 +349,7 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_float_exprs()
     {
-        var skips = new HashSet<uint>
-            {
-                511, // Arithmetic operation resulted in an overflow.
-                519, // Arithmetic operation resulted in an overflow.
-            };
+        var skips = new HashSet<uint>();
 
         if (IsNet5OrHigher)
         {
@@ -436,13 +379,7 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_float_literals()
     {
-        var skips = new HashSet<uint>
-            {
-                109, // Not equal: 2141192192 and 2145386496
-                111, // Not equal: 2139169605 and 2143363909
-                112, // Not equal: 2142257232 and 2146451536
-                113, // Not equal: -5587746 and -1393442
-            };
+        var skips = new HashSet<uint>();
         if (!Environment.Is64BitProcess)
         {
             skips.UnionWith(
@@ -453,7 +390,7 @@ public partial class SpecTests
                     145, // Not equal: -3751748707474619 and -1499948893789371
             ]);
         }
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "float_literals"), "float_literals.json", skips.Contains);
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "float_literals"), "float_literals.json", skips.Count == 0 ? null : skips.Contains);
     }
 
     /// <summary>
@@ -462,12 +399,7 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_float_memory()
     {
-        var skips = new HashSet<uint>
-            {
-                21, // Not equal: 2141192192 and 2145386496
-                73, // Not equal: 2141192192 and 2145386496
-            };
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "float_memory"), "float_memory.json", skips.Contains);
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "float_memory"), "float_memory.json");
     }
 
     /// <summary>
@@ -556,11 +488,7 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_i32()
     {
-        var skip = new HashSet<uint>
-            {
-               106, // Arithmetic operation resulted in an overflow.
-            };
-        SpecTestRunner.Run<IntegerMath<int>>(Path.Combine("Runtime", "SpecTestData", "i32"), "i32.json", skip.Contains);
+        SpecTestRunner.Run<IntegerMath<int>>(Path.Combine("Runtime", "SpecTestData", "i32"), "i32.json");
     }
 
     /// <summary>
@@ -569,11 +497,7 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_i64()
     {
-        var skip = new HashSet<uint>
-            {
-               106, // Arithmetic operation resulted in an overflow.
-            };
-        SpecTestRunner.Run<IntegerMath<long>>(Path.Combine("Runtime", "SpecTestData", "i64"), "i64.json", skip.Contains);
+        SpecTestRunner.Run<IntegerMath<long>>(Path.Combine("Runtime", "SpecTestData", "i64"), "i64.json");
     }
 
     /// <summary>
@@ -582,16 +506,7 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_if()
     {
-        var skip = new HashSet<uint>
-            {
-                491, // Unreachable instruction was encountered.
-                492, // The JIT compiler encountered invalid IL code or an internal limitation.
-                493, // The JIT compiler encountered invalid IL code or an internal limitation.
-                495, // Not equal: -14 and - 231.
-                564, // Should have thrown an exception but did not.
-                576, // Should have thrown an exception but did not.
-            };
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "if"), "if.json", skip.Contains);
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "if"), "if.json");
     }
 
     /// <summary>
@@ -641,7 +556,6 @@ public partial class SpecTests
     /// Runs the labels tests.
     /// </summary>
     [TestMethod]
-    [Ignore("StackTooSmallException")]
     public void SpecTest_labels()
     {
         SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "labels"), "labels.json");
@@ -733,19 +647,10 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_memory()
     {
-        var skip = new HashSet<uint>
-            {
-                49, // No exception thrown. ModuleLoadException exception was expected.
-                53, // No exception thrown. ModuleLoadException exception was expected.
-                57, // No exception thrown. ModuleLoadException exception was expected.
-                61, // No exception thrown. ModuleLoadException exception was expected.
-                65, // No exception thrown. ModuleLoadException exception was expected.
-                69, // No exception thrown. ModuleLoadException exception was expected.
-                73, // No exception thrown. ModuleLoadException exception was expected.
-            };
+        var skip = new HashSet<uint>();
         if (!Environment.Is64BitProcess)
             skip.UnionWith(Enumerable.Range(187, 26).Select(i => (uint)i)); // Common Language Runtime detected an invalid program.
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "memory"), "memory.json", skip.Contains);
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "memory"), "memory.json", skip.Count == 0 ? null : skip.Contains);
     }
 
     /// <summary>
@@ -845,19 +750,7 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_switch()
     {
-        var skips = new HashSet<uint>
-            {
-                138, // JIT Compiler encountered an internal limitation.
-                139, // JIT Compiler encountered an internal limitation.
-                140, // JIT Compiler encountered an internal limitation.
-                141, // JIT Compiler encountered an internal limitation.
-                142, // JIT Compiler encountered an internal limitation.
-                143, // JIT Compiler encountered an internal limitation.
-                144, // JIT Compiler encountered an internal limitation.
-                145, // JIT Compiler encountered an internal limitation.
-                146, // JIT Compiler encountered an internal limitation.
-            };
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "switch"), "switch.json", skips.Contains);
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "switch"), "switch.json");
     }
 
     /// <summary>
@@ -893,19 +786,13 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_unreached_invalid()
     {
-        var skips = new HashSet<uint>
-            {
-                490, // should have thrown an exception but did not.
-            };
-
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "unreached-invalid"), "unreached-invalid.json", skips.Contains);
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "unreached-invalid"), "unreached-invalid.json");
     }
 
     /// <summary>
     /// Runs the unwind tests.
     /// </summary>
     [TestMethod]
-    [Ignore("The JIT compiler encountered invalid IL code or an internal limitation.")]
     public void SpecTest_unwind()
     {
         SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "unwind"), "unwind.json");
