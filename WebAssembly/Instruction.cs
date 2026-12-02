@@ -355,6 +355,9 @@ public abstract class Instruction : IEquatable<Instruction>
                         case MiscellaneousOpCode.DataDrop: yield return new DataDrop(reader); break;
                         case MiscellaneousOpCode.MemoryCopy: yield return new MemoryCopy(reader); break;
                         case MiscellaneousOpCode.MemoryFill: yield return new MemoryFill(reader); break;
+                        case MiscellaneousOpCode.TableInit: yield return new TableInit(reader); break;
+                        case MiscellaneousOpCode.ElementDrop: yield return new ElementDrop(reader); break;
+                        case MiscellaneousOpCode.TableCopy: yield return new TableCopy(reader); break;
                     }
                     break;
                 case OpCode.SimdOperationPrefix:

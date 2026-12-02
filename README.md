@@ -2,7 +2,7 @@
 [![NuGet](https://img.shields.io/nuget/v/WebAssembly.svg)](https://www.nuget.org/packages/WebAssembly)
 
 > [!WARNING]
-> Only WebAssembly 1.0 is supported, plus two later additions: 128-bit SIMD and multiple memories.
+> Only WebAssembly 1.0 is supported, plus these later additions: 128-bit SIMD, bulk memory operations, and multiple memories and tables.
 > Most WASM files use other post-1.0 features too and will encounter errors if you try to load them with WebAssembly for .NET.
 
 A library able to create, read, modify, write and execute WebAssembly (WASM) files from .NET-based applications.
@@ -20,7 +20,7 @@ Available on NuGet at https://www.nuget.org/packages/WebAssembly .
 - Use the `WebAssembly.Runtime.Compile` class to execute WebAssembly (WASM) binary files using the .NET JIT compiler.
   - Most WASM files have many imports and exports--you'll need to cover these yourself.
   - This should work for most WASM 1.0 files, but spec compliance is not perfect.
-  - This will not work for files that need anything newer than 1.0, other than SIMD and multiple memories.
+  - This will not work for files that need anything newer than 1.0, other than the additions named above.
 
 You're welcome to report a bug if you can share a WASM file that has a problem, but no one is actively working on this project so a fix may not come.
 

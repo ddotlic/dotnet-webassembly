@@ -23,9 +23,18 @@ public class CallIndirect : Instruction, IEquatable<CallIndirect>
     public uint Type { get; set; }
 
     /// <summary>
-    /// Reserved for future use.
+    /// The index of the table that holds the function to call, 0 unless the module has more than one.
     /// </summary>
-    public byte Reserved { get; set; }
+    public uint TableIndex { get; set; }
+
+    /// <summary>
+    /// The immediate as it was known while only one table could exist: reserved, and always 0.  It has since become <see cref="TableIndex"/>, which this mirrors.
+    /// </summary>
+    public byte Reserved
+    {
+        get => (byte)this.TableIndex;
+        set => this.TableIndex = value;
+    }
 
     /// <summary>
     /// Creates a new  <see cref="CallIndirect"/> instance.
@@ -46,17 +55,14 @@ public class CallIndirect : Instruction, IEquatable<CallIndirect>
     internal CallIndirect(Reader reader)
     {
         Type = reader.ReadVarUInt32();
-
-        var preReservedOffset = reader.Offset;
-        if (reader.ReadVarUInt32() != 0)
-            throw new ModuleLoadException("The reserved value of call_indirect must be 0.", preReservedOffset);
+        TableIndex = reader.ReadVarUInt32();
     }
 
     internal sealed override void WriteTo(Writer writer)
     {
         writer.Write((byte)OpCode.CallIndirect);
         writer.WriteVar(this.Type);
-        writer.WriteVar(this.Reserved);
+        writer.WriteVar(this.TableIndex);
     }
 
     /// <inheritdoc/>
@@ -77,14 +83,14 @@ public class CallIndirect : Instruction, IEquatable<CallIndirect>
     public bool Equals(CallIndirect? other) =>
         other != null
         && other.Type == this.Type
-        && other.Reserved == this.Reserved
+        && other.TableIndex == this.TableIndex
         ;
 
     /// <summary>
     /// Returns a simple hash code based on the value of the instruction.
     /// </summary>
     /// <returns>The hash code.</returns>
-    public override int GetHashCode() => HashCode.Combine((int)OpCode.CallIndirect, (int)this.Type, this.Reserved);
+    public override int GetHashCode() => HashCode.Combine((int)OpCode.CallIndirect, (int)this.Type, (int)this.TableIndex);
 
     internal sealed override void Compile(CompilationContext context)
     {
@@ -101,7 +107,9 @@ public class CallIndirect : Instruction, IEquatable<CallIndirect>
 
         context.EmitLoadThis();
 
-        if (!context.DelegateRemappersByType.TryGetValue(signature.TypeIndex, out var remapper))
+        var table = context.GetTable(this.TableIndex);
+
+        if (!context.DelegateRemappersByType.TryGetValue((signature.TypeIndex, this.TableIndex), out var remapper))
         {
             var parms = signature.ParameterTypes;
             var returns = signature.ReturnTypes;
@@ -115,8 +123,8 @@ public class CallIndirect : Instruction, IEquatable<CallIndirect>
                 context.DelegateInvokersByTypeIndex.Add(signature.TypeIndex, invoker = del.GetTypeInfo().GetDeclaredMethod(nameof(Action.Invoke))!);
             }
 
-            context.DelegateRemappersByType.Add(signature.TypeIndex, remapper = context.CheckedExportsBuilder.DefineMethod(
-                $"🔁 {signature.TypeIndex}",
+            context.DelegateRemappersByType.Add((signature.TypeIndex, this.TableIndex), remapper = context.CheckedExportsBuilder.DefineMethod(
+                this.TableIndex == 0 ? $"🔁 {signature.TypeIndex}" : $"🔁 {signature.TypeIndex} {this.TableIndex}",
                 MethodAttributes.Private | MethodAttributes.Static | MethodAttributes.HideBySig,
                 returns.Length == 0 ? typeof(void) : returns[0],
                 [.. parms, typeof(uint), context.CheckedExportsBuilder]
@@ -124,7 +132,7 @@ public class CallIndirect : Instruction, IEquatable<CallIndirect>
 
             var il = remapper.GetILGenerator();
             il.EmitLoadArg(parms.Length + 1);
-            il.Emit(OpCodes.Ldfld, context.FunctionTable!);
+            il.Emit(OpCodes.Ldfld, table);
             il.EmitLoadArg(parms.Length);
             il.Emit(OpCodes.Call, FunctionTable.IndexGetter);
             il.Emit(OpCodes.Castclass, invoker.DeclaringType!);

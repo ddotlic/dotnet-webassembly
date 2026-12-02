@@ -23,21 +23,8 @@ public partial class SpecTests
     /// </summary>
     static readonly Dictionary<string, Func<uint, bool>> generatedTestSkips = new()
     {
-        // Both files start with a module that defines and exports two tables, and all that follows links against it.
-        // A module can only have one table.
-        { "multi-memory_imports0", line => true },
-        { "multi-memory_imports3", line => true },
-
-        // 31 imports a table that another module exports, which is not possible; 42 checks what that module wrote.
-        { "multi-memory_linking0", line => line is 31 or 42 },
-
-        // 40: an element segment that does not fit grows the table instead of trapping.
-        // 66 imports a table that another module exports; 82 and 83 check what that module wrote.
-        { "multi-memory_linking3", line => line is 40 or 66 or 82 or 83 },
-
-        // The table half of the bulk memory proposal is not implemented: passive element segments (6), and table.init,
-        // elem.drop and table.copy, which is everything from 199 on.  What comes before, the memory half, runs.
-        { "bulk-memory_bulk", line => line == 6 || line >= 199 },
+        // The last module, and the assertion on it, need the garbage collection proposal: array types and ref.eq.
+        { "bulk-memory_table_init", line => line is 2272 or 2286 },
     };
 
     static Func<uint, bool>? GetGeneratedTestSkips(string name) => generatedTestSkips.GetValueOrDefault(name);
@@ -70,7 +57,8 @@ public partial class SpecTests
         // byte after the opcode.  That byte was reserved when this file was written, hence "zero flag expected", but the
         // multi-memory proposal turned it into a LEB128 memory index: a padded zero is now a valid module, and an index
         // of 1 names a memory that does not exist, which is an invalid module rather than a malformed one.
-        var skips = new HashSet<uint> { 143, 163, 183, 202, 221, 241, 260, 279, 297, 315 };
+        // The same goes for the byte after the type of call_indirect (50), which became a table index.
+        var skips = new HashSet<uint> { 50, 143, 163, 183, 202, 221, 241, 260, 279, 297, 315 };
         SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "binary"), "binary.json", skips.Contains);
     }
 
@@ -200,57 +188,7 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_elem()
     {
-        var miscellaneous = new HashSet<uint>
-            {
-                170, 186, 203, // ModuleLoadException, MemoryAccessOutOfRangeException or OverflowException, but no exception was thrown.
-                237, // number, when added to Length, would exceed the defined Maximum.
-                318, // The delegate at position 9 is expected to be of type System.Action, but the supplied delegate is System.Func`1[System.Int32].
-                357, 370, // Missing import for module1::shared-table.
-            };
-
-        var initializerIssues = new HashSet<uint>
-            { // Initializer expression support for the Element section is limited to a single Int32 constant followed by end.
-                53,
-                60,
-            };
-
-        var exceptionExpected = new HashSet<uint>
-            { // No exception thrown. ModuleLoadException exception was expected.
-                143,
-                152,
-                161,
-                178,
-                195,
-            };
-
-        var failedLookUp = new HashSet<uint>
-            { // Failed to look up method call-overwritten-element
-                329,
-            };
-
-        var nullRef = new HashSet<uint>
-            { // NullReferenceException
-                353,
-                366,
-                379,
-            };
-
-        var notEqual = new HashSet<uint>
-            {
-                367, // Not equal: 68 and 65
-                380, // Not equal: 69 and 65
-                381, // Not equal: 70 and 66
-            };
-
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "elem"), "elem.json",
-            line =>
-            miscellaneous.Contains(line) ||
-            initializerIssues.Contains(line) ||
-            exceptionExpected.Contains(line) ||
-            failedLookUp.Contains(line) ||
-            nullRef.Contains(line) ||
-            notEqual.Contains(line)
-        );
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "elem"), "elem.json");
     }
 
     /// <summary>
@@ -510,15 +448,7 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_imports()
     {
-        var skip = new HashSet<uint>
-            {
-                322, // Missing import for test::table-10-inf.
-                323, // Missing import for test::table-10-inf.
-                324, // Missing import for test::table-10-inf.
-                352, // ImportException exception was expected
-                356, // ImportException exception was expected
-            };
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "imports"), "imports.json", skip.Contains);
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "imports"), "imports.json");
     }
 
     /// <summary>
@@ -571,23 +501,10 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_linking()
     {
-        var skips = new HashSet<uint>
-            {
-                154, // Missing import for Mt::tab.
-                170, // The given key '$Ot' was not present in the dictionary.
-                172, 173, 175, // Not equal: -4 and 4
-                176, // The given key '$Ot' was not present in the dictionary.
-                178, 179, 181,// Object reference not set to an instance of an object.
-                182, // The given key '$Ot' was not present in the dictionary.
-                192, // Missing import for Mt::tab.
-                204, // The given key '$G2' was not present in the dictionary.
-                207, 228, 239, // Missing import for Mt::tab.
-                342, 354, // Expect a data segment that does not fit to leave the segments before it unwritten. They are written since the bulk memory proposal, which multi-memory_linking3 line 36 checks.
-                345, // An element segment that does not fit grows the table instead of failing.
-                371, // ModuleLoadException exception was expected.
-                387, // Not equal: 104 and 0
-                388, // Object reference not set to an instance of an object.
-            };
+        // Each of these follows a module that fails to instantiate because one of its segments does not fit, and expects
+        // the segments before that one to have left no trace (236 and 248 in a table, 342 and 354 in a memory).  Since the
+        // bulk memory proposal they are written, which bulk-memory_bulk and multi-memory_linking3 check.
+        var skips = new HashSet<uint> { 236, 248, 342, 354 };
         SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "linking"), "linking.json", skips.Contains);
     }
 

@@ -11,6 +11,8 @@ enum HelperMethod
     MemoryInit,
     MemoryCopy,
     MemoryFill,
+    TableInit,
+    TableCopy,
     SelectFloat32,
     SelectFloat64,
     SelectInt32,

@@ -178,7 +178,7 @@ public class TableImportTests
             Kind = ExternalKind.Table,
         });
 
-        var table = new FunctionTable(0);
+        var table = new FunctionTable(1);
 
         var exportedTable = module.ToInstance<ExportedTable>(
             new ImportDictionary {
@@ -308,7 +308,8 @@ public class TableImportTests
     }
 
     /// <summary>
-    /// Test importing a table whose initial size is too small.
+    /// Test importing a table whose initial size is too small: it is rejected, as the specification requires, and one
+    /// that is large enough receives the element.
     /// </summary>
     [TestMethod]
     public void Compile_TableImport_UndersizedTable()
@@ -337,8 +338,14 @@ public class TableImportTests
             ],
         });
 
-        var table = new FunctionTable(0, 1);
-        Assert.AreEqual(0u, table.Length);
+        var undersized = new FunctionTable(0, 1);
+        Assert.ThrowsException<ImportException>(() => module.ToInstance<CompilerTestBase<int>>(
+            new ImportDictionary {
+                    { "Test", "Test", undersized },
+            }));
+        Assert.AreEqual(0u, undersized.Length);
+
+        var table = new FunctionTable(1, 1);
 
         var compiled = module.ToInstance<CompilerTestBase<int>>(
             new ImportDictionary {

@@ -80,6 +80,24 @@ public enum MiscellaneousOpCode : byte
     /// </summary>
     [OpCodeCharacteristics("memory.fill")]
     MemoryFill = 0x0b,
+
+    /// <summary>
+    /// Copy a range of an element segment into a table.
+    /// </summary>
+    [OpCodeCharacteristics("table.init")]
+    TableInit = 0x0c,
+
+    /// <summary>
+    /// Discard an element segment.
+    /// </summary>
+    [OpCodeCharacteristics("elem.drop")]
+    ElementDrop = 0x0d,
+
+    /// <summary>
+    /// Copy a range of a table to another place, in the same table or another one.
+    /// </summary>
+    [OpCodeCharacteristics("table.copy")]
+    TableCopy = 0x0e,
 }
 
 static class MiscellaneousOpCodeExtensions

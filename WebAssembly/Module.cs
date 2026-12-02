@@ -417,7 +417,7 @@ public class Module
             var index = 0;
             foreach (var element in this.elements)
             {
-                if (LastOpCodeIsNotEnd(element.InitializerExpression))
+                if (element.Mode == ElementMode.Active && LastOpCodeIsNotEnd(element.InitializerExpression))
                     throw new InvalidOperationException($"Element at index {index} has an initializer expression not terminated with OpCode.End.");
 
                 index++;

@@ -71,9 +71,15 @@ internal sealed class CompilationContext(CompilerConfiguration configuration)
 
     public readonly Dictionary<uint, MethodInfo> DelegateInvokersByTypeIndex = [];
 
-    public readonly Dictionary<uint, MethodBuilder> DelegateRemappersByType = [];
+    // The methods that make an indirect call, by the type of the function called and the table it is looked up in.
+    public readonly Dictionary<(uint Type, uint Table), MethodBuilder> DelegateRemappersByType = [];
 
-    public FieldBuilder? FunctionTable;
+    // The fields holding the tables, by table index: imported ones first, then those the module defines.
+    public readonly List<FieldBuilder> Tables = [];
+
+    // One entry per element segment, in order.  A passive segment has a field that holds its functions until it is
+    // discarded; the others have none, because nothing can be copied from them once the instance exists.
+    public readonly List<FieldBuilder?> ElementSegments = [];
 
     internal const MethodAttributes HelperMethodAttributes =
         MethodAttributes.Private |
@@ -174,6 +180,33 @@ internal sealed class CompilationContext(CompilerConfiguration configuration)
 
         this.EmitLoadThis();
         this.Emit(OpCodes.Ldfld, this.Memories[(int)index]);
+    }
+
+    public FieldBuilder GetTable(uint index)
+    {
+        if (index >= this.Tables.Count)
+        {
+            throw new CompilerException(this.Tables.Count == 0
+                ? "Cannot use instructions that depend on a table when no table is defined."
+                : $"Table index {index} is out of range, the module has {this.Tables.Count} tables.");
+        }
+
+        return this.Tables[(int)index];
+    }
+
+    public void EmitLoadTable(uint index)
+    {
+        var table = this.GetTable(index);
+        this.EmitLoadThis();
+        this.Emit(OpCodes.Ldfld, table);
+    }
+
+    public FieldBuilder? GetElementSegment(uint index)
+    {
+        if (index >= this.ElementSegments.Count)
+            throw new CompilerException($"Element segment index {index} is out of range, the module has {this.ElementSegments.Count} element segments.");
+
+        return this.ElementSegments[(int)index];
     }
 
     public FieldBuilder GetDataSegment(uint index)

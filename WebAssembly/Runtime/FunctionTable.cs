@@ -77,11 +77,9 @@ public class FunctionTable : TableImport
         this.Initial = initial;
         this.Maximum = maximum;
         this.delegates = new Delegate[initial];
-        this.delegateTypes = new Type[initial];
     }
 
     private Delegate?[] delegates;
-    private Type?[] delegateTypes;
 
     /// <summary>
     /// Gets or sets the delegate at the indicated index.  The first time a delegate is provided, it locks in the type for any future reassignments.
@@ -94,26 +92,7 @@ public class FunctionTable : TableImport
     public Delegate? this[int index]
     {
         get => this.delegates[index];
-        set
-        {
-            if (value != null)
-            {
-                var expectedType = this.delegateTypes[index];
-                var actualType = value.GetType();
-
-                if (expectedType == null)
-                {
-                    this.delegateTypes[index] = actualType;
-                }
-                else if (actualType != expectedType)
-                {
-                    var message = $"The delegate at position {index} is expected to be of type {expectedType}, but the supplied delegate is {actualType}.";
-                    throw new ArgumentException(message, nameof(value));
-                }
-            }
-
-            this.delegates[index] = value;
-        }
+        set => this.delegates[index] = value;
     }
 
     /// <summary>
@@ -140,8 +119,51 @@ public class FunctionTable : TableImport
 
         var checkedSize = checked((int)newSize);
         Array.Resize(ref delegates, checkedSize);
-        Array.Resize(ref delegateTypes, checkedSize);
 
         return oldSize;
+    }
+
+    /// <summary>
+    /// Copies a range of entries from another table, which may be this one, as the "table.copy" instruction does.
+    /// The ranges may overlap.
+    /// </summary>
+    /// <param name="source">The table to copy from.</param>
+    /// <param name="destinationIndex">The index within this table to copy to.</param>
+    /// <param name="sourceIndex">The index within <paramref name="source"/> to copy from.</param>
+    /// <param name="count">The number of entries to copy.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> cannot be null.</exception>
+    /// <exception cref="TableAccessOutOfRangeException">One of the ranges does not fit within its table; nothing was copied.</exception>
+    public void CopyFrom(FunctionTable source, uint destinationIndex, uint sourceIndex, uint count)
+    {
+        ArgumentNullException.ThrowIfNull(source, nameof(source));
+
+        CheckRange(sourceIndex, count, source.Length);
+        CheckRange(destinationIndex, count, this.Length);
+
+        Array.Copy(source.delegates, sourceIndex, this.delegates, destinationIndex, count);
+    }
+
+    /// <summary>
+    /// Copies a range of entries from an array of functions, as the "table.init" instruction does from an element segment.
+    /// </summary>
+    /// <param name="source">The functions to copy from; null stands for an empty array.</param>
+    /// <param name="destinationIndex">The index within this table to copy to.</param>
+    /// <param name="sourceIndex">The index within <paramref name="source"/> to copy from.</param>
+    /// <param name="count">The number of entries to copy.</param>
+    /// <exception cref="TableAccessOutOfRangeException">One of the ranges does not fit; nothing was copied.</exception>
+    public void CopyFrom(Delegate?[]? source, uint destinationIndex, uint sourceIndex, uint count)
+    {
+        CheckRange(sourceIndex, count, (uint)(source?.Length ?? 0));
+        CheckRange(destinationIndex, count, this.Length);
+
+        if (count != 0)
+            Array.Copy(source!, sourceIndex, this.delegates, destinationIndex, count);
+    }
+
+    private static void CheckRange(uint index, uint count, uint length)
+    {
+        // An empty range may sit where its table ends, but not beyond.  Added as 64-bit values, they cannot overflow.
+        if ((ulong)index + count > length)
+            throw new TableAccessOutOfRangeException(index, count);
     }
 }

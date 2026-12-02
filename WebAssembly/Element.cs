@@ -16,6 +16,67 @@ public class Element
     /// </summary>
     public uint Index { get; set; }
 
+    /// <summary>
+    /// How the segment is used: written to its table at instantiation (the default), kept for <see cref="TableInit"/>, or only declaring functions.
+    /// <see cref="Index"/> and <see cref="InitializerExpression"/> only apply to an active segment.
+    /// </summary>
+    public ElementMode Mode { get; set; }
+
+    /// <summary>
+    /// The contents written as reference expressions instead of function indices: a function index stands for "ref.func", null for "ref.null".
+    /// When set, it takes the place of <see cref="Elements"/>.
+    /// </summary>
+    public IList<uint?>? References { get; set; }
+
+    private const byte FunctionReferenceType = 0x70;
+    private const byte ReferenceFunction = 0xd2;
+    private const byte ReferenceNull = 0xd0;
+
+    /// <summary>
+    /// Reads one entry of a segment whose contents are expressions: "ref.func" with a function index, or "ref.null".
+    /// </summary>
+    internal static uint? ReadReference(Reader reader)
+    {
+        var preExpressionOffset = reader.Offset;
+        uint? result;
+        switch (reader.ReadByte())
+        {
+            case ReferenceFunction:
+                result = reader.ReadVarUInt32();
+                break;
+            case ReferenceNull:
+                if (reader.ReadByte() != FunctionReferenceType)
+                    throw new ModuleLoadException("The only null reference an element segment can hold is a function reference.", preExpressionOffset);
+                result = null;
+                break;
+            default:
+                throw new ModuleLoadException("An element expression has to be ref.func or ref.null.", preExpressionOffset);
+        }
+
+        if (reader.ReadByte() != (byte)OpCode.End)
+            throw new ModuleLoadException("An element expression has to be a single instruction followed by end.", preExpressionOffset);
+
+        return result;
+    }
+
+    /// <summary>
+    /// Reads what follows the kind of every segment but the plainest: the kind of its elements, or the type of its expressions.
+    /// </summary>
+    internal static void ReadContentType(Reader reader, bool usesExpressions)
+    {
+        var preTypeOffset = reader.Offset;
+        var type = reader.ReadByte();
+        if (usesExpressions)
+        {
+            if (type != FunctionReferenceType)
+                throw new ModuleLoadException($"The only supported element segment reference type is a function reference, found {type}.", preTypeOffset);
+        }
+        else if (type != 0)
+        {
+            throw new ModuleLoadException("Spec only recognizes an element kind of 0.", preTypeOffset);
+        }
+    }
+
     [DebuggerBrowsable(DebuggerBrowsableState.Never)] //Wrapped by a property
     private IList<Instruction>? initializerExpression;
 
@@ -81,34 +142,44 @@ public class Element
 
     internal Element(Reader reader)
     {
+        // The kind is three flags: 1 for a segment that is not active, 2 for an explicit table index (if active) or for
+        // a declarative segment (if not), and 4 for contents that are expressions instead of function indices.
         var preKindOffset = reader.Offset;
         var kind = reader.ReadVarUInt32();
-        switch (kind)
+        if (kind > 7)
+            throw new ModuleLoadException($"Element segment kind of {kind} is not recognized.", preKindOffset);
+
+        var usesExpressions = (kind & 4) != 0;
+        if ((kind & 1) == 0)
         {
-            case 0: // active, implicit table index = 0
-                this.Index = 0;
-                this.ReadInitializerExpression(reader);
-                break;
-            case 2: // active, explicit table index
-                var preIndexOffset = reader.Offset;
-                this.Index = reader.ReadVarUInt32();
-                if (this.Index != 0)
-                    throw new ModuleLoadException("Table index must be 0 for now.", preIndexOffset);
-                this.ReadInitializerExpression(reader);
-                var preElemKindOffset = reader.Offset;
-                var elemKind = reader.ReadVarUInt32();
-                if (elemKind != 0)
-                    throw new ModuleLoadException("Spec only recognizes an element kind of 0.", preElemKindOffset);
-                break;
-            default:
-                throw new ModuleLoadException("Element segment kind must be 0 or 2 for now.", preKindOffset);
+            this.Mode = ElementMode.Active;
+            this.Index = (kind & 2) != 0 ? reader.ReadVarUInt32() : 0;
+            this.ReadInitializerExpression(reader);
+        }
+        else
+        {
+            this.Mode = (kind & 2) != 0 ? ElementMode.Declarative : ElementMode.Passive;
         }
 
-        var count = checked((int)reader.ReadVarUInt32());
-        var elements = this.elements = [];
+        if ((kind & 3) != 0)
+            ReadContentType(reader, usesExpressions);
 
-        for (var i = 0; i < count; i++)
-            elements.Add(reader.ReadVarUInt32());
+        var count = checked((int)reader.ReadVarUInt32());
+        if (usesExpressions)
+        {
+            var references = new List<uint?>();
+            this.References = references;
+
+            for (var i = 0; i < count; i++)
+                references.Add(ReadReference(reader));
+        }
+        else
+        {
+            var elements = this.elements = [];
+
+            for (var i = 0; i < count; i++)
+                elements.Add(reader.ReadVarUInt32());
+        }
     }
 
     /// <summary>
@@ -119,12 +190,60 @@ public class Element
 
     internal void WriteTo(Writer writer)
     {
-        writer.WriteVar(this.Index);
-        foreach (var instruction in this.InitializerExpression)
-            instruction.WriteTo(writer);
+        var references = this.References;
+        var kind = references != null ? 4u : 0;
+        switch (this.Mode)
+        {
+            case ElementMode.Active:
+                if (this.Index != 0)
+                    kind |= 2;
+                break;
+            case ElementMode.Passive:
+                kind |= 1;
+                break;
+            case ElementMode.Declarative:
+                kind |= 3;
+                break;
+        }
 
-        writer.WriteVar((uint)this.Elements.Count);
-        foreach (var element in this.Elements)
-            writer.WriteVar(element);
+        writer.WriteVar(kind);
+
+        if (this.Mode == ElementMode.Active)
+        {
+            if (this.Index != 0)
+                writer.WriteVar(this.Index);
+
+            foreach (var instruction in this.InitializerExpression)
+                instruction.WriteTo(writer);
+        }
+
+        if ((kind & 3) != 0)
+            writer.Write(references != null ? FunctionReferenceType : (byte)0);
+
+        if (references != null)
+        {
+            writer.WriteVar((uint)references.Count);
+            foreach (var reference in references)
+            {
+                if (reference is uint function)
+                {
+                    writer.Write(ReferenceFunction);
+                    writer.WriteVar(function);
+                }
+                else
+                {
+                    writer.Write(ReferenceNull);
+                    writer.Write(FunctionReferenceType);
+                }
+
+                writer.Write((byte)OpCode.End);
+            }
+        }
+        else
+        {
+            writer.WriteVar((uint)this.Elements.Count);
+            foreach (var element in this.Elements)
+                writer.WriteVar(element);
+        }
     }
 }

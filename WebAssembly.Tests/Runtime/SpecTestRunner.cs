@@ -298,7 +298,6 @@ static class SpecTestRunner
                                 continue;
                             case "constant expression required":
                             case "duplicate export name":
-                            case "unknown table":
                             case "unknown local":
                             case "size minimum must not be greater than maximum":
                             case "memory size must be at most 65536 pages (4GiB)":
@@ -311,6 +310,9 @@ static class SpecTestRunner
                             case "unknown memory":
                             case "unknown memory 0":
                             case "unknown data segment":
+                            case "unknown elem segment 0":
+                            case "unknown elem segment 4":
+                            case "unknown table":
                             case "unknown data segment 1":
                             case "unknown function":
                             case "unknown function 0":
@@ -334,11 +336,10 @@ static class SpecTestRunner
                                 }
                                 throw new AssertFailedException($"{command.line} should have thrown an exception but did not.");
                             case "multiple tables":
-                                Assert.ThrowsException<ModuleLoadException>(trapExpected, $"{command.line}");
-                                continue;
                             case "multiple memories":
-                                // These files predate the multi-memory proposal, which made such modules valid and took the
-                                // assertions out of the specification's tests.  The expectation is therefore inverted.
+                                // These files predate the proposals that allow several memories (multi-memory) and several
+                                // tables (reference types), which made such modules valid and took the assertions out of
+                                // the specification's tests.  The expectation is therefore inverted.
                                 trapExpected();
                                 continue;
                             default:
@@ -388,7 +389,6 @@ static class SpecTestRunner
                                 Assert.ThrowsException<OverflowException>(trapExpected, $"{command.line}");
                                 continue;
                             case "undefined element":
-                            case "uninitialized element 7":
                                 try
                                 {
                                     trapExpected();
@@ -411,7 +411,12 @@ static class SpecTestRunner
                             case "unreachable":
                                 Assert.ThrowsException<UnreachableException>(trapExpected, $"{command.line}");
                                 continue;
+                            case "out of bounds table access":
+                                Assert.ThrowsException<TableAccessOutOfRangeException>(trapExpected, $"{command.line}");
+                                continue;
                             case "uninitialized element":
+                            case "uninitialized element 2":
+                            case "uninitialized element 7":
                             case "uninitialized":
                                 try
                                 {
@@ -530,9 +535,9 @@ static class SpecTestRunner
                                 try
                                 {
                                     trapExpected();
-                                    throw new AssertFailedException($"{command.line}: Expected ModuleLoadException, MemoryAccessOutOfRangeException or OverflowException, but no exception was thrown.");
+                                    throw new AssertFailedException($"{command.line}: Expected ModuleLoadException, MemoryAccessOutOfRangeException, TableAccessOutOfRangeException or OverflowException, but no exception was thrown.");
                                 }
-                                catch (Exception x) when (x is ModuleLoadException || x is MemoryAccessOutOfRangeException || x is OverflowException)
+                                catch (Exception x) when (x is ModuleLoadException || x is MemoryAccessOutOfRangeException || x is TableAccessOutOfRangeException || x is OverflowException)
                                 {
                                 }
                                 continue;
@@ -565,7 +570,12 @@ static class SpecTestRunner
                         switch (assert.text)
                         {
                             case "unreachable":
-                                Assert.ThrowsException<ModuleLoadException>(trapExpected, $"{command.line}");
+                                // The start function traps: the module is valid, creating an instance fails.
+                                Assert.ThrowsException<UnreachableException>(() => Compile.FromBinary<TExports>(Path.Combine(pathBase, assert.filename))(imports), $"{command.line}");
+                                continue;
+                            case "out of bounds table access":
+                                // An element segment that does not fit its table: the module is valid, creating an instance traps.
+                                Assert.ThrowsException<TableAccessOutOfRangeException>(() => Compile.FromBinary<TExports>(Path.Combine(pathBase, assert.filename))(imports), $"{command.line}");
                                 continue;
                             case "out of bounds memory access":
                                 // A data segment that does not fit its memory: the module is valid, creating an instance traps.

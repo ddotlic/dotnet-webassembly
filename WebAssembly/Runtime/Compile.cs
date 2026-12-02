@@ -257,7 +257,6 @@ public static class Compile
         var importedGlobals = 0;
         var codeSectionFound = false;
         MethodInfo[]? internalFunctions = null;
-        FieldBuilder? functionTable = null;
         GlobalInfo[]? globals = null;
         MethodInfo? startFunction = null;
         var dataSegments = 0u;
@@ -299,9 +298,8 @@ public static class Compile
                         internalFunctions,
                         functionSignatures,
                         importedGlobals,
-                        globals,
-                        functionTable
-                    ) = SectionImport(reader, context, importedMemoryProvider, configuration, signatures, exportsBuilder, instanceConstructorIL, emptyTypes, functionTable);
+                        globals
+                    ) = SectionImport(reader, context, importedMemoryProvider, configuration, signatures, exportsBuilder, instanceConstructorIL, emptyTypes);
                     break;
 
                 case Section.Function:
@@ -357,51 +355,49 @@ public static class Compile
                             if (elementType != ElementType.FunctionReference)
                                 throw new ModuleLoadException($"The only supported table element type is {nameof(ElementType.FunctionReference)}, found {elementType}", preElementTypeOffset);
 
-                            if (functionTable == null)
+                            // Tables defined here follow the imported ones in the table index space.
+                            var limits = new ResizableLimits(reader);
+                            var table = CreateFunctionTableField(exportsBuilder, context.Tables.Count);
+                            context.Tables.Add(table);
+                            instanceConstructorIL.EmitLoadArg(0);
+                            instanceConstructorIL.EmitLoadConstant(limits.Minimum);
+                            if (limits.Maximum.HasValue)
                             {
-                                // It's legal to have multiple tables, but the extra tables are inaccessble to the initial version of WebAssembly.
-                                var limits = new ResizableLimits(reader);
-                                functionTable = context.FunctionTable = CreateFunctionTableField(exportsBuilder);
-                                instanceConstructorIL.EmitLoadArg(0);
-                                instanceConstructorIL.EmitLoadConstant(limits.Minimum);
-                                if (limits.Maximum.HasValue)
-                                {
-                                    instanceConstructorIL.EmitLoadConstant(limits.Maximum);
-                                    instanceConstructorIL.Emit(OpCodes.Newobj, typeof(uint?)
-                                        .GetTypeInfo()
-                                        .DeclaredConstructors
-                                        .Where(constructor =>
-                                        {
-                                            var parms = constructor.GetParameters();
-                                            return parms.Length == 1 && parms[0].ParameterType == typeof(uint);
-                                        })
-                                        .Single());
-                                    instanceConstructorIL.Emit(OpCodes.Newobj, typeof(FunctionTable)
-                                        .GetTypeInfo()
-                                        .DeclaredConstructors
-                                        .Where(constructor =>
-                                        {
-                                            var parms = constructor.GetParameters();
-                                            return parms.Length == 2
-                                                && parms[0].ParameterType == typeof(uint)
-                                                && parms[1].ParameterType == typeof(uint?);
-                                        })
-                                        .Single());
-                                }
-                                else
-                                {
-                                    instanceConstructorIL.Emit(OpCodes.Newobj, typeof(FunctionTable)
-                                        .GetTypeInfo()
-                                        .DeclaredConstructors
-                                        .Where(constructor =>
-                                        {
-                                            var parms = constructor.GetParameters();
-                                            return parms.Length == 1 && parms[0].ParameterType == typeof(uint);
-                                        })
-                                        .Single());
-                                }
-                                instanceConstructorIL.Emit(OpCodes.Stfld, functionTable);
+                                instanceConstructorIL.EmitLoadConstant(limits.Maximum);
+                                instanceConstructorIL.Emit(OpCodes.Newobj, typeof(uint?)
+                                    .GetTypeInfo()
+                                    .DeclaredConstructors
+                                    .Where(constructor =>
+                                    {
+                                        var parms = constructor.GetParameters();
+                                        return parms.Length == 1 && parms[0].ParameterType == typeof(uint);
+                                    })
+                                    .Single());
+                                instanceConstructorIL.Emit(OpCodes.Newobj, typeof(FunctionTable)
+                                    .GetTypeInfo()
+                                    .DeclaredConstructors
+                                    .Where(constructor =>
+                                    {
+                                        var parms = constructor.GetParameters();
+                                        return parms.Length == 2
+                                            && parms[0].ParameterType == typeof(uint)
+                                            && parms[1].ParameterType == typeof(uint?);
+                                    })
+                                    .Single());
                             }
+                            else
+                            {
+                                instanceConstructorIL.Emit(OpCodes.Newobj, typeof(FunctionTable)
+                                    .GetTypeInfo()
+                                    .DeclaredConstructors
+                                    .Where(constructor =>
+                                    {
+                                        var parms = constructor.GetParameters();
+                                        return parms.Length == 1 && parms[0].ParameterType == typeof(uint);
+                                    })
+                                    .Single());
+                            }
+                            instanceConstructorIL.Emit(OpCodes.Stfld, table);
                         }
                     }
                     break;
@@ -483,7 +479,7 @@ public static class Compile
                     break;
 
                 case Section.Export:
-                    exportedFunctions = SectionExport(reader, functionTable, exportsBuilder, emptyTypes, context.Memories, globals);
+                    exportedFunctions = SectionExport(reader, context.Tables, exportsBuilder, emptyTypes, context.Memories, globals);
                     break;
 
                 case Section.Start:
@@ -493,9 +489,7 @@ public static class Compile
                     break;
 
                 case Section.Element:
-                    if (functionTable == null)
-                        throw new ModuleLoadException("Element section found without an associated table section or import.", preSectionOffset);
-                    SectionElement(reader, functionTable, instanceConstructorIL, functionSignatures, internalFunctions, delegateInvokersByTypeIndex, configuration, exportsBuilder);
+                    SectionElement(reader, context, instanceConstructorIL, functionSignatures, internalFunctions, delegateInvokersByTypeIndex, configuration, exportsBuilder);
                     break;
 
                 case Section.Code:
@@ -618,9 +612,8 @@ public static class Compile
         MethodInfo[] internalFunctions,
         Signature[] functionSignatures,
         int importedGlobals,
-        GlobalInfo[] globals,
-        FieldBuilder? functionTable
-    ) SectionImport(Reader reader, CompilationContext context, MethodBuilder? importedMemoryProvider, CompilerConfiguration configuration, Signature[]? signatures, TypeBuilder exportsBuilder, ILGenerator instanceConstructorIL, Type[] emptyTypes, FieldBuilder? functionTable)
+        GlobalInfo[] globals
+    ) SectionImport(Reader reader, CompilationContext context, MethodBuilder? importedMemoryProvider, CompilerConfiguration configuration, Signature[]? signatures, TypeBuilder exportsBuilder, ILGenerator instanceConstructorIL, Type[] emptyTypes)
     {
         var count = checked((int)reader.ReadVarUInt32());
         var functionImports = new List<MethodInfo>(count);
@@ -709,10 +702,8 @@ public static class Compile
 
                         var limits = new ResizableLimits(reader);
 
-                        if (functionTable != null)
-                            throw new NotSupportedException("Unable to support multiple tables.");
-
-                        functionTable = context.FunctionTable = CreateFunctionTableField(exportsBuilder);
+                        var table = CreateFunctionTableField(exportsBuilder, context.Tables.Count);
+                        context.Tables.Add(table);
                         instanceConstructorIL.Emit(OpCodes.Ldarg_0);
                         instanceConstructorIL.Emit(OpCodes.Ldarg_1);
                         instanceConstructorIL.Emit(OpCodes.Ldstr, moduleName);
@@ -723,7 +714,8 @@ public static class Compile
                             .GetDeclaredMethod(nameof(Helpers.FindImport))!
                             .MakeGenericMethod(typeof(FunctionTable))
                             );
-                        instanceConstructorIL.Emit(OpCodes.Stfld, functionTable);
+                        ImportException.EmitTableLimitsCheck(instanceConstructorIL, limits, moduleName, fieldName);
+                        instanceConstructorIL.Emit(OpCodes.Stfld, table);
                     }
                     break;
                 case ExternalKind.Memory:
@@ -907,8 +899,7 @@ public static class Compile
             context.Methods,
             context.FunctionSignatures,
             globalImports.Count,
-            context.Globals,
-            functionTable
+            context.Globals
         );
     }
 
@@ -931,20 +922,25 @@ public static class Compile
         {
             var contentType = (WebAssemblyValueType)reader.ReadVarInt7();
             var isMutable = reader.ReadVarUInt1() == 1;
+            var initializer = Instruction.ParseInitializerExpression(reader).ToArray();
+
+            // A global that takes its value from another one can only do so once there is an instance to read that one
+            // from, so it is kept in a field like a mutable global, just without a way to set it.
+            var usesField = isMutable || initializer.Any(instruction => instruction.OpCode == OpCode.GlobalGet);
 
             var getter = exportsBuilder.DefineMethod(
                 $"🌍 Get {i}",
                 InternalFunctionAttributes,
                 CallingConventions.Standard,
                 contentType.ToSystemType(),
-                isMutable ? [exportsBuilder] : null
+                usesField ? [exportsBuilder] : null
                 );
 
             var il = getter.GetILGenerator();
             var getterSignature = new Signature(contentType);
             MethodBuilder? setter;
 
-            if (!isMutable)
+            if (!usesField)
             {
                 context.Reset(
                     il,
@@ -952,7 +948,7 @@ public static class Compile
                     getterSignature.RawParameterTypes
                     );
 
-                foreach (var instruction in Instruction.ParseInitializerExpression(reader))
+                foreach (var instruction in initializer)
                 {
                     instruction.Compile(context);
                     context.Previous = instruction.OpCode;
@@ -960,7 +956,7 @@ public static class Compile
 
                 setter = null;
             }
-            else //Mutable
+            else //Mutable, or immutable and read from another global
             {
                 var field = exportsBuilder.DefineField(
                     $"🌍 {i}",
@@ -972,19 +968,26 @@ public static class Compile
                 il.Emit(OpCodes.Ldfld, field);
                 il.Emit(OpCodes.Ret);
 
-                setter = exportsBuilder.DefineMethod(
-                $"🌍 Set {i}",
-                    InternalFunctionAttributes,
-                    CallingConventions.Standard,
-                    typeof(void),
-                    [contentType.ToSystemType(), exportsBuilder]
-                    );
+                if (isMutable)
+                {
+                    setter = exportsBuilder.DefineMethod(
+                    $"🌍 Set {i}",
+                        InternalFunctionAttributes,
+                        CallingConventions.Standard,
+                        typeof(void),
+                        [contentType.ToSystemType(), exportsBuilder]
+                        );
 
-                il = setter.GetILGenerator();
-                il.Emit(OpCodes.Ldarg_1);
-                il.Emit(OpCodes.Ldarg_0);
-                il.Emit(OpCodes.Stfld, field);
-                il.Emit(OpCodes.Ret);
+                    il = setter.GetILGenerator();
+                    il.Emit(OpCodes.Ldarg_1);
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Stfld, field);
+                    il.Emit(OpCodes.Ret);
+                }
+                else
+                {
+                    setter = null;
+                }
 
                 context.Reset(
                     instanceConstructorIL,
@@ -995,7 +998,7 @@ public static class Compile
                 context.EmitLoadThis();
                 var ended = false;
 
-                foreach (var instruction in Instruction.ParseInitializerExpression(reader))
+                foreach (var instruction in initializer)
                 {
                     if (ended)
                         throw new CompilerException("Only a single End is allowed within an initializer expression.");
@@ -1012,13 +1015,13 @@ public static class Compile
                 }
             }
 
-            globals[importedGlobals + i] = new GlobalInfo(contentType, isMutable, getter, setter);
+            globals[importedGlobals + i] = new GlobalInfo(contentType, usesField, getter, setter);
         }
 
         return globals;
     }
 
-    static KeyValuePair<string, uint>[] SectionExport(Reader reader, FieldBuilder? functionTable, TypeBuilder exportsBuilder, Type[] emptyTypes, List<FieldBuilder> memories, GlobalInfo[]? globals)
+    static KeyValuePair<string, uint>[] SectionExport(Reader reader, List<FieldBuilder> tables, TypeBuilder exportsBuilder, Type[] emptyTypes, List<FieldBuilder> memories, GlobalInfo[]? globals)
     {
         const MethodAttributes exportedPropertyAttributes = MethodAttributes.Public | MethodAttributes.HideBySig | MethodAttributes.SpecialName | MethodAttributes.Virtual | MethodAttributes.Final;
         var totalExports = reader.ReadVarUInt32();
@@ -1045,10 +1048,10 @@ public static class Compile
                     xFunctions.Add(new KeyValuePair<string, uint>(name, index));
                     break;
                 case ExternalKind.Table:
-                    if (index != 0)
-                        throw new ModuleLoadException($"Exported table must be of index 0, found {index}.", preIndexOffset);
-                    if (functionTable == null)
+                    if (tables.Count == 0)
                         throw new ModuleLoadException("Can't export a table without defining or importing one.", preKindOffset);
+                    if (index >= tables.Count)
+                        throw new ModuleLoadException($"Exported table index of {index} is greater than the number of tables {tables.Count}.", preIndexOffset);
 
                     {
                         var tableGetter = exportsBuilder.DefineMethod("get_" + name,
@@ -1057,14 +1060,16 @@ public static class Compile
                             typeof(FunctionTable),
                             emptyTypes
                             );
-                        tableGetter.SetCustomAttribute(NativeExportAttribute.Emit(ExternalKind.Table, name));
                         var getterIL = tableGetter.GetILGenerator();
                         getterIL.Emit(OpCodes.Ldarg_0);
-                        getterIL.Emit(OpCodes.Ldfld, functionTable);
+                        getterIL.Emit(OpCodes.Ldfld, tables[(int)index]);
                         getterIL.Emit(OpCodes.Ret);
 
-                        exportsBuilder.DefineProperty(name, PropertyAttributes.None, typeof(FunctionTable), emptyTypes)
-                            .SetGetMethod(tableGetter);
+                        // As for a memory: the attribute goes on the property, where the conversion of exports to
+                        // imports looks for it.  On the getter, an exported table could not be imported by another module.
+                        var tableProperty = exportsBuilder.DefineProperty(name, PropertyAttributes.None, typeof(FunctionTable), emptyTypes);
+                        tableProperty.SetCustomAttribute(NativeExportAttribute.Emit(ExternalKind.Table, name));
+                        tableProperty.SetGetMethod(tableGetter);
                     }
                     break;
                 case ExternalKind.Memory:
@@ -1155,82 +1160,30 @@ public static class Compile
         return internalFunctions[startIndex];
     }
 
-    static void SectionElement(Reader reader, FieldBuilder functionTable, ILGenerator instanceConstructorIL, Signature[]? functionSignatures, MethodInfo[]? internalFunctions, Dictionary<uint, MethodInfo> delegateInvokersByTypeIndex, CompilerConfiguration configuration, TypeBuilder exportsBuilder)
+    static void SectionElement(Reader reader, CompilationContext context, ILGenerator instanceConstructorIL, Signature[]? functionSignatures, MethodInfo[]? internalFunctions, Dictionary<uint, MethodInfo> delegateInvokersByTypeIndex, CompilerConfiguration configuration, TypeBuilder exportsBuilder)
     {
-        // Holds the function table index of where an exsting function index has been mapped, for re-use.
-        var existingDelegates = new Dictionary<uint, uint>();
-
         var count = reader.ReadVarUInt32();
 
         if (count == 0)
             return;
 
-        var localFunctionTable = instanceConstructorIL.DeclareLocal(typeof(FunctionTable));
-        instanceConstructorIL.EmitLoadArg(0);
-        instanceConstructorIL.Emit(OpCodes.Ldfld, functionTable);
-        instanceConstructorIL.Emit(OpCodes.Stloc, localFunctionTable);
+        // The method that calls a function with the instance it belongs to, and the constructor of its delegate type.
+        var wrappers = new Dictionary<uint, (MethodBuilder Wrapper, ConstructorInfo Constructor)>();
 
-        var getter = FunctionTable.IndexGetter;
-        var setter = FunctionTable.IndexSetter;
-
-        for (var i = 0; i < count; i++)
+        // Emits one entry of a segment: a delegate for the function, bound to this instance, or null.
+        void EmitReference(uint? reference, long offset)
         {
-            var preKindOffset = reader.Offset;
-            var kind = reader.ReadVarUInt32();
-            if (kind is not 0 and not 2)
-                throw new ModuleLoadException($"Element segment kind of {kind} is not supported yet, {kind} found.", preKindOffset);
-
-            var preIndexOffset = reader.Offset;
-            var index = kind == 0 ? 0 : reader.ReadVarUInt32(); // NOTE: index implicitly 0 for kind 0.
-            if (index != 0)
-                throw new ModuleLoadException($"Index value of anything other than 0 is not supported, {index} found.", preIndexOffset);
-
-            uint offset;
+            if (reference is not uint functionIndex)
             {
-                var preInitializerOffset = reader.Offset;
-                var initializer = Instruction.ParseInitializerExpression(reader).ToArray();
-                if (initializer.Length != 2 || initializer[0] is not Instructions.Int32Constant c || initializer[1] is not Instructions.End)
-                    throw new ModuleLoadException("Initializer expression support for the Element section is limited to a single Int32 constant followed by end.", preInitializerOffset);
-
-                offset = (uint)c.Value;
+                instanceConstructorIL.Emit(OpCodes.Ldnull);
+                return;
             }
 
-            if (kind == 2)
+            if (functionSignatures == null || internalFunctions == null || functionIndex >= functionSignatures.Length)
+                throw new ModuleLoadException($"Element segment refers to function {functionIndex}, which does not exist.", offset);
+
+            if (!wrappers.TryGetValue(functionIndex, out var wrapper))
             {
-                var preElemKindOffset = reader.Offset;
-                var elemKind = reader.ReadVarUInt32();
-                if (elemKind != 0)
-                    throw new ModuleLoadException("Spec only recognizes an element kind of 0.", preElemKindOffset);
-            }
-
-            var preElementOffset = reader.Offset;
-            var elements = reader.ReadVarUInt32();
-
-            if (elements == 0)
-                continue;
-
-            if (functionSignatures == null || internalFunctions == null)
-                throw new ModuleLoadException("Element section must be empty if there are no functions to reference.", preElementOffset);
-
-            var isBigEnough = instanceConstructorIL.DefineLabel();
-            instanceConstructorIL.Emit(OpCodes.Ldloc, localFunctionTable);
-            instanceConstructorIL.Emit(OpCodes.Call, FunctionTable.LengthGetter);
-            instanceConstructorIL.EmitLoadConstant(checked(offset + elements));
-            instanceConstructorIL.Emit(OpCodes.Bge_Un, isBigEnough);
-
-            instanceConstructorIL.Emit(OpCodes.Ldloc, localFunctionTable);
-            instanceConstructorIL.EmitLoadConstant(checked(offset + elements));
-            instanceConstructorIL.Emit(OpCodes.Ldloc, localFunctionTable);
-            instanceConstructorIL.Emit(OpCodes.Call, FunctionTable.LengthGetter);
-            instanceConstructorIL.Emit(OpCodes.Sub);
-            instanceConstructorIL.Emit(OpCodes.Call, FunctionTable.GrowMethod);
-            instanceConstructorIL.Emit(OpCodes.Pop);
-
-            instanceConstructorIL.MarkLabel(isBigEnough);
-
-            for (var j = 0u; j < elements; j++)
-            {
-                var functionIndex = reader.ReadVarUInt32();
                 var signature = functionSignatures[functionIndex];
                 var parms = signature.ParameterTypes;
                 var returns = signature.ReturnTypes;
@@ -1245,39 +1198,142 @@ public static class Compile
                     delegateInvokersByTypeIndex.Add(signature.TypeIndex, invoker = del.GetTypeInfo().GetDeclaredMethod(nameof(Action.Invoke))!);
                 }
 
-                instanceConstructorIL.Emit(OpCodes.Ldloc, localFunctionTable);
-                instanceConstructorIL.EmitLoadConstant(offset + j);
+                var method = exportsBuilder.DefineMethod(
+                    $"📦 {functionIndex}",
+                    MethodAttributes.Private | MethodAttributes.HideBySig,
+                    returns.Length == 0 ? typeof(void) : returns[0],
+                    parms
+                    );
 
-                if (existingDelegates.TryGetValue(functionIndex, out var existing))
+                var il = method.GetILGenerator();
+                for (var k = 0; k < parms.Length; k++)
+                    il.EmitLoadArg(k + 1);
+                il.EmitLoadArg(0);
+                il.Emit(OpCodes.Call, internalFunctions[functionIndex]);
+                il.Emit(OpCodes.Ret);
+
+                wrappers.Add(functionIndex, wrapper = (method, invoker.DeclaringType!.GetTypeInfo().DeclaredConstructors.Single()));
+            }
+
+            instanceConstructorIL.EmitLoadArg(0);
+            instanceConstructorIL.Emit(OpCodes.Ldftn, wrapper.Wrapper);
+            instanceConstructorIL.Emit(OpCodes.Newobj, wrapper.Constructor);
+        }
+
+        context.Reset(
+            instanceConstructorIL,
+            Signature.Empty,
+            Signature.Empty.RawParameterTypes
+            );
+        var block = new Instructions.Block(BlockType.Int32);
+
+        var start = instanceConstructorIL.DeclareLocal(typeof(uint));
+        var localFunctionTable = instanceConstructorIL.DeclareLocal(typeof(FunctionTable));
+        var setter = FunctionTable.IndexSetter;
+
+        for (var i = 0u; i < count; i++)
+        {
+            // The kind is three flags: 1 for a segment that is not active, 2 for an explicit table index (if active) or
+            // for a declarative segment (if not), and 4 for contents that are expressions instead of function indices.
+            var preKindOffset = reader.Offset;
+            var kind = reader.ReadVarUInt32();
+            if (kind > 7)
+                throw new ModuleLoadException($"Element segment kind of {kind} is not recognized.", preKindOffset);
+
+            var usesExpressions = (kind & 4) != 0;
+            var isActive = (kind & 1) == 0;
+            var isPassive = !isActive && (kind & 2) == 0;
+
+            FieldBuilder? table = null;
+            if (isActive)
+            {
+                var preIndexOffset = reader.Offset;
+                var index = (kind & 2) != 0 ? reader.ReadVarUInt32() : 0; // NOTE: index implicitly 0 without the flag.
+                if (context.Tables.Count == 0)
+                    throw new ModuleLoadException("Element section found without an associated table section or import.", preIndexOffset);
+                if (index >= context.Tables.Count)
+                    throw new ModuleLoadException($"Element segment table index of {index} is greater than the number of tables {context.Tables.Count}.", preIndexOffset);
+                table = context.Tables[(int)index];
+
+                block.Compile(context); //Prevents "end" instruction of the initializer expression from becoming a return.
+                foreach (var instruction in Instruction.ParseInitializerExpression(reader))
+                {
+                    instruction.Compile(context);
+                    context.Previous = instruction.OpCode;
+                }
+                context.Stack.Pop();
+                context.BlockContexts.Remove(context.Depth.Count);
+                instanceConstructorIL.Emit(OpCodes.Stloc, start);
+            }
+
+            if ((kind & 3) != 0)
+                Element.ReadContentType(reader, usesExpressions);
+
+            var preElementOffset = reader.Offset;
+            var references = new uint?[reader.ReadVarUInt32()];
+            for (var j = 0; j < references.Length; j++)
+                references[j] = usesExpressions ? Element.ReadReference(reader) : reader.ReadVarUInt32();
+
+            if (table != null)
+            {
+                context.ElementSegments.Add(null);
+
+                instanceConstructorIL.EmitLoadArg(0);
+                instanceConstructorIL.Emit(OpCodes.Ldfld, table);
+                instanceConstructorIL.Emit(OpCodes.Stloc, localFunctionTable);
+
+                // The segment has to fit within the table before any of it is written.  Segments that came before it
+                // stay written when it does not.  Added as 64-bit values, the start and the length cannot overflow.
+                var fits = instanceConstructorIL.DefineLabel();
+                instanceConstructorIL.Emit(OpCodes.Ldloc, start);
+                instanceConstructorIL.Emit(OpCodes.Conv_U8);
+                instanceConstructorIL.Emit(OpCodes.Ldc_I8, (long)references.Length);
+                instanceConstructorIL.Emit(OpCodes.Add);
+                instanceConstructorIL.Emit(OpCodes.Ldloc, localFunctionTable);
+                instanceConstructorIL.Emit(OpCodes.Call, FunctionTable.LengthGetter);
+                instanceConstructorIL.Emit(OpCodes.Conv_U8);
+                instanceConstructorIL.Emit(OpCodes.Ble_Un, fits);
+                instanceConstructorIL.Emit(OpCodes.Ldloc, start);
+                instanceConstructorIL.EmitLoadConstant(references.Length);
+                instanceConstructorIL.Emit(OpCodes.Newobj, typeof(TableAccessOutOfRangeException).GetConstructor([typeof(uint), typeof(uint)])!);
+                instanceConstructorIL.Emit(OpCodes.Throw);
+                instanceConstructorIL.MarkLabel(fits);
+
+                for (var j = 0; j < references.Length; j++)
                 {
                     instanceConstructorIL.Emit(OpCodes.Ldloc, localFunctionTable);
-                    instanceConstructorIL.EmitLoadConstant(existing);
-                    instanceConstructorIL.Emit(OpCodes.Call, getter);
+                    instanceConstructorIL.Emit(OpCodes.Ldloc, start);
+                    instanceConstructorIL.EmitLoadConstant(j);
+                    instanceConstructorIL.Emit(OpCodes.Add);
+                    EmitReference(references[j], preElementOffset);
+                    instanceConstructorIL.Emit(OpCodes.Call, setter);
                 }
-                else
+            }
+            else if (isPassive)
+            {
+                // A passive segment is kept for table.init to copy from, until elem.drop clears the field.
+                var segment = exportsBuilder.DefineField($"☣ Element Segment {i}", typeof(Delegate[]), FieldAttributes.Private);
+                context.ElementSegments.Add(segment);
+
+                instanceConstructorIL.EmitLoadArg(0);
+                instanceConstructorIL.EmitLoadConstant(references.Length);
+                instanceConstructorIL.Emit(OpCodes.Newarr, typeof(Delegate));
+                for (var j = 0; j < references.Length; j++)
                 {
-                    existingDelegates.Add(functionIndex, offset + j);
+                    if (references[j] == null)
+                        continue; // The array starts out holding nulls.
 
-                    var wrapper = exportsBuilder.DefineMethod(
-                        $"📦 {functionIndex}",
-                        MethodAttributes.Private | MethodAttributes.HideBySig,
-                        returns.Length == 0 ? typeof(void) : returns[0],
-                        parms
-                        );
-
-                    var il = wrapper.GetILGenerator();
-                    for (var k = 0; k < parms.Length; k++)
-                        il.EmitLoadArg(k + 1);
-                    il.EmitLoadArg(0);
-                    il.Emit(OpCodes.Call, internalFunctions[functionIndex]);
-                    il.Emit(OpCodes.Ret);
-
-                    instanceConstructorIL.EmitLoadArg(0);
-                    instanceConstructorIL.Emit(OpCodes.Ldftn, wrapper);
-                    instanceConstructorIL.Emit(OpCodes.Newobj, invoker.DeclaringType!.GetTypeInfo().DeclaredConstructors.Single());
+                    instanceConstructorIL.Emit(OpCodes.Dup);
+                    instanceConstructorIL.EmitLoadConstant(j);
+                    EmitReference(references[j], preElementOffset);
+                    instanceConstructorIL.Emit(OpCodes.Stelem_Ref);
                 }
-
-                instanceConstructorIL.Emit(OpCodes.Call, setter);
+                instanceConstructorIL.Emit(OpCodes.Stfld, segment);
+            }
+            else
+            {
+                // A declarative segment only says which functions are referred to; there is nothing to keep.
+                context.ElementSegments.Add(null);
             }
         }
     }
@@ -1460,9 +1516,9 @@ public static class Compile
             throw new ModuleLoadException($"Memory size minimum of {minimum} pages must not be greater than its maximum of {maximum}.", offset);
     }
 
-    static FieldBuilder CreateFunctionTableField(TypeBuilder exportsBuilder)
+    static FieldBuilder CreateFunctionTableField(TypeBuilder exportsBuilder, int index)
     {
-        return exportsBuilder.DefineField("☣ FunctionTable", typeof(FunctionTable), FieldAttributes.Private | FieldAttributes.InitOnly);
+        return exportsBuilder.DefineField(index == 0 ? "☣ FunctionTable" : $"☣ FunctionTable {index}", typeof(FunctionTable), FieldAttributes.Private | FieldAttributes.InitOnly);
     }
 
     static FieldBuilder CreateMemoryField(TypeBuilder exportsBuilder, int index)
