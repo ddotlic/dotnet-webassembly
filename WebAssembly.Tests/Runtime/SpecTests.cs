@@ -18,10 +18,35 @@ public partial class SpecTests
     static readonly bool IsNet5OrHigher = Environment.Version.Major >= 5;
 
     /// <summary>
-    /// Scenarios that cannot run in the tests generated from the WAST files (currently the SIMD ones), keyed by file name.
+    /// Scenarios that cannot run in the tests generated from the WAST files (the SIMD and multi-memory ones), keyed by file name.
     /// The generated test methods look their skips up here because they have no hand-written body to hold them.
     /// </summary>
-    static readonly Dictionary<string, Func<uint, bool>> generatedTestSkips = [];
+    static readonly Dictionary<string, Func<uint, bool>> generatedTestSkips = new()
+    {
+        // Every module of these files uses the bulk memory proposal (memory.copy, memory.fill, memory.init, data.drop
+        // and passive data segments), which is not implemented.
+        { "multi-memory_data_drop0", line => true },
+        { "multi-memory_memory-multi", line => true },
+        { "multi-memory_memory_copy0", line => true },
+        { "multi-memory_memory_copy1", line => true },
+        { "multi-memory_memory_fill0", line => true },
+        { "multi-memory_memory_init0", line => true },
+
+        // Both files start with a module that defines and exports two tables, and all that follows links against it.
+        // A module can only have one table.
+        { "multi-memory_imports0", line => true },
+        { "multi-memory_imports3", line => true },
+
+        // As lines 21 and 73 of float_memory: a signalling NaN comes back quiet, 2145386496 instead of 2141192192.
+        { "multi-memory_float_memory0", line => line == 26 },
+
+        // 31 imports a table that another module exports, which is not possible; 42 checks what that module wrote.
+        { "multi-memory_linking0", line => line is 31 or 42 },
+
+        // 40: an element segment that does not fit grows the table instead of trapping.
+        // 66 imports a table that another module exports; 82 and 83 check what that module wrote.
+        { "multi-memory_linking3", line => line is 40 or 66 or 82 or 83 },
+    };
 
     static Func<uint, bool>? GetGeneratedTestSkips(string name) => generatedTestSkips.GetValueOrDefault(name);
 
@@ -208,8 +233,6 @@ public partial class SpecTests
                 108, // Attempted to access 1 bytes of memory starting at offset 65536, which would have exceeded the allocated memory.
                 113, // Attempted to access 1 bytes of memory starting at offset 0, which would have exceeded the allocated memory.
                 122, // Attempted to access 1 bytes of memory starting at offset 0, which would have exceeded the allocated memory.
-                186, // No exception thrown. ModuleLoadException exception was expected.
-                194, // No exception thrown. ModuleLoadException exception was expected.
             };
         SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "data"), "data.json", skips.Contains);
     }
@@ -590,13 +613,6 @@ public partial class SpecTests
                 324, // Missing import for test::table-10-inf.
                 352, // ImportException exception was expected
                 356, // ImportException exception was expected
-                417, // Missing import for test::memory-2-inf.
-                418, // Missing import for test::memory-2-inf.
-                419, // Missing import for test::memory-2-inf.
-                445, // ImportException exception was expected.
-                449, // ImportException exception was expected.
-                479, // ImportException exception was expected.
-                483, // ImportException exception was expected.
             };
         SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "imports"), "imports.json", skip.Contains);
     }
@@ -666,12 +682,8 @@ public partial class SpecTests
                 192, // Missing import for Mt::tab.
                 204, // The given key '$G2' was not present in the dictionary.
                 207, 228, 239, // Missing import for Mt::tab.
-                279, // Missing import for Mm::mem.
-                288, 289, // Not equal: 167 and 2
-                291, // The given key '$Om' was not present in the dictionary.
-                293, 299, 306, // Missing import for Mm::mem.
-                314, 315, 316, 317, 318, 319, 320, 321, // The given key '$Pm' was not present in the dictionary.
-                335, 345, // Missing import for Mm::mem.
+                342, 354, // Expect a data segment that does not fit to leave the segments before it unwritten. They are written since the bulk memory proposal, which multi-memory_linking3 line 36 checks.
+                345, // An element segment that does not fit grows the table instead of failing.
                 371, // ModuleLoadException exception was expected.
                 387, // Not equal: 104 and 0
                 388, // Object reference not set to an instance of an object.

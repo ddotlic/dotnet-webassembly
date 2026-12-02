@@ -645,6 +645,83 @@ public class CompilerTests
     }
 
     /// <summary>
+    /// Verifies that the memory one instance exports can be imported by another.
+    /// </summary>
+    [TestMethod]
+    public void Compiler_MemoryExportLinksToImport()
+    {
+        var exporter = new Module();
+        exporter.Memories.Add(new Memory(1, 1));
+        exporter.Exports.Add(new Export("Shared", 0, ExternalKind.Memory));
+
+        var importer = new Module();
+        importer.Imports.Add(new Import.Memory("Exporter", "Shared", new Memory(1, 1)));
+        importer.Exports.Add(new Export("Memory", 0, ExternalKind.Memory));
+
+        using var exported = exporter.ToInstance<dynamic>();
+        var imports = new ImportDictionary();
+        imports.AddFromExports("Exporter", (object)exported.Exports);
+
+        var shared = importer.ToInstance<dynamic>(imports).Exports.Memory as UnmanagedMemory;
+        Assert.IsNotNull(shared);
+        Assert.AreSame(exported.Exports.Shared as UnmanagedMemory, shared);
+    }
+
+    /// <summary>
+    /// Verifies that an imported memory has to fit the limits its import declares.
+    /// </summary>
+    [TestMethod]
+    public void Compiler_MemoryImportLimits()
+    {
+        static void Import(Memory declared, UnmanagedMemory provided)
+        {
+            var module = new Module();
+            module.Imports.Add(new Import.Memory("Memory", "Memory", declared));
+            module.ToInstance<dynamic>(new ImportDictionary {
+                { "Memory", "Memory", new MemoryImport(() => provided) },
+            }).Dispose();
+        }
+
+        using var memory = new UnmanagedMemory(2, 4);
+
+        Import(new Memory(2, 4), memory);
+        Import(new Memory(1, 5), memory);
+        Import(new Memory(0, null), memory);
+
+        Assert.ThrowsException<ImportException>(() => Import(new Memory(3, null), memory)); // Smaller than the minimum.
+        Assert.ThrowsException<ImportException>(() => Import(new Memory(2, 3), memory)); // Can grow beyond the maximum.
+
+        using var unlimited = new UnmanagedMemory(2, null);
+        Import(new Memory(2, null), unlimited);
+        Assert.ThrowsException<ImportException>(() => Import(new Memory(2, 3), unlimited));
+    }
+
+    /// <summary>
+    /// Verifies that a data segment without content still has to start within the memory.
+    /// </summary>
+    [TestMethod]
+    public void Compiler_DataEmptySegmentBeyondMemory()
+    {
+        static Module WithEmptySegment(uint offset)
+        {
+            var module = new Module();
+            module.Memories.Add(new Memory(1, 1));
+            module.Data.Add(new Data
+            {
+                InitializerExpression = [new Int32Constant((int)offset), new End()],
+            });
+            return module;
+        }
+
+        WithEmptySegment(0).ToInstance<dynamic>().Dispose();
+        WithEmptySegment(Memory.PageSize).ToInstance<dynamic>().Dispose(); // The end of the memory, where writing nothing is fine.
+
+        var x = Assert.ThrowsException<MemoryAccessOutOfRangeException>(() => WithEmptySegment(Memory.PageSize + 1).ToInstance<dynamic>());
+        Assert.AreEqual(Memory.PageSize + 1, x.Offset);
+        Assert.AreEqual(0u, x.Length);
+    }
+
+    /// <summary>
     /// Verifies that during compilation we read the number of globals
     /// exactly as defined in the global section, even when there is a
     /// global import.

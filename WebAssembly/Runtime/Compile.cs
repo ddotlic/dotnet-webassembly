@@ -742,6 +742,7 @@ public static class Compile
                         instanceConstructorIL.Emit(OpCodes.Ldarg_0);
                         instanceConstructorIL.Emit(OpCodes.Ldarg_0);
                         instanceConstructorIL.Emit(OpCodes.Call, importedMemoryProvider);
+                        ImportException.EmitMemoryLimitsCheck(instanceConstructorIL, limits, moduleName, fieldName);
                         instanceConstructorIL.Emit(OpCodes.Stfld, memory);
                     }
                     break;
@@ -1017,14 +1018,16 @@ public static class Compile
                             typeof(UnmanagedMemory),
                             emptyTypes
                             );
-                        memoryGetter.SetCustomAttribute(NativeExportAttribute.Emit(ExternalKind.Memory, name));
                         var getterIL = memoryGetter.GetILGenerator();
                         getterIL.Emit(OpCodes.Ldarg_0);
                         getterIL.Emit(OpCodes.Ldfld, memories[(int)index]);
                         getterIL.Emit(OpCodes.Ret);
 
-                        exportsBuilder.DefineProperty(name, PropertyAttributes.None, typeof(UnmanagedMemory), emptyTypes)
-                            .SetGetMethod(memoryGetter);
+                        // The attribute goes on the property, like that of a global: that is where the conversion of
+                        // exports to imports looks for it, and on the getter it left memories out of the result.
+                        var memoryProperty = exportsBuilder.DefineProperty(name, PropertyAttributes.None, typeof(UnmanagedMemory), emptyTypes);
+                        memoryProperty.SetCustomAttribute(NativeExportAttribute.Emit(ExternalKind.Memory, name));
+                        memoryProperty.SetGetMethod(memoryGetter);
                     }
                     break;
                 case ExternalKind.Global:
@@ -1303,7 +1306,21 @@ public static class Compile
             var data = reader.ReadBytes(reader.ReadVarUInt32());
 
             if (data.Length == 0)
+            {
+                //Nothing to copy, but the segment still has to start within the memory.
+                var startsWithinMemory = instanceConstructorIL.DefineLabel();
+                instanceConstructorIL.Emit(OpCodes.Ldloc, address);
+                instanceConstructorIL.Emit(OpCodes.Ldarg_0);
+                instanceConstructorIL.Emit(OpCodes.Ldfld, memory);
+                instanceConstructorIL.Emit(OpCodes.Call, UnmanagedMemory.SizeGetter);
+                instanceConstructorIL.Emit(OpCodes.Ble_Un, startsWithinMemory);
+                instanceConstructorIL.Emit(OpCodes.Ldloc, address);
+                instanceConstructorIL.Emit(OpCodes.Ldc_I4_0);
+                instanceConstructorIL.Emit(OpCodes.Newobj, typeof(MemoryAccessOutOfRangeException).GetTypeInfo().DeclaredConstructors.First(c => c.GetParameters().Length == 2));
+                instanceConstructorIL.Emit(OpCodes.Throw);
+                instanceConstructorIL.MarkLabel(startsWithinMemory);
                 continue;
+            }
 
             //Ensure sufficient memory is allocated, error if max is exceeded.
             instanceConstructorIL.Emit(OpCodes.Ldloc, address);

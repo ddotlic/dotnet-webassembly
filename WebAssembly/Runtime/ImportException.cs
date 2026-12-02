@@ -39,4 +39,40 @@ public class ImportException : RuntimeException
 
         il.MarkLabel(typeCheckPassed);
     }
+
+    /// <summary>
+    /// Emits a check that the memory on top of the stack, which stays there, fits the limits an import declares for it:
+    /// it has to be at least as large as the minimum and, where a maximum is declared, not able to grow beyond it.
+    /// </summary>
+    internal static void EmitMemoryLimitsCheck(ILGenerator il, ResizableLimits limits, string module, string field)
+    {
+        var mismatch = il.DefineLabel();
+        var matched = il.DefineLabel();
+
+        il.Emit(OpCodes.Dup);
+        il.Emit(OpCodes.Call, typeof(UnmanagedMemory).GetTypeInfo().GetDeclaredProperty(nameof(UnmanagedMemory.Current))!.GetMethod!);
+        Instructions.Int32Constant.Emit(il, (int)limits.Minimum);
+        il.Emit(OpCodes.Blt_Un, mismatch);
+
+        if (limits.Maximum is uint maximum)
+        {
+            il.Emit(OpCodes.Dup);
+            il.Emit(OpCodes.Call, typeof(UnmanagedMemory).GetTypeInfo().GetDeclaredProperty(nameof(UnmanagedMemory.Maximum))!.GetMethod!);
+            Instructions.Int32Constant.Emit(il, (int)maximum);
+            il.Emit(OpCodes.Bgt_Un, mismatch);
+        }
+
+        il.Emit(OpCodes.Br, matched);
+
+        il.MarkLabel(mismatch);
+        il.Emit(OpCodes.Ldstr, $"Import for {module}::{field} is a memory that does not fit the declared limits ({limits}).");
+        il.Emit(OpCodes.Newobj, typeof(ImportException).GetTypeInfo().DeclaredConstructors.First(c =>
+        {
+            var parms = c.GetParameters();
+            return parms.Length == 1 && parms[0].ParameterType == typeof(string);
+        }));
+        il.Emit(OpCodes.Throw);
+
+        il.MarkLabel(matched);
+    }
 }

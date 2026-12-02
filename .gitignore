@@ -263,3 +263,5 @@ __pycache__/
 # Files that can be regenerated using wabt or wasm-tools (recommended)
 **/SpecTestData/simd_*/*
 !**/SpecTestData/simd_*/*.wast
+**/SpecTestData/multi-memory_*/*
+!**/SpecTestData/multi-memory_*/*.wast

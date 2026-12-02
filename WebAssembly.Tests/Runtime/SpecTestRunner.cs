@@ -530,6 +530,21 @@ static class SpecTestRunner
                             case "unreachable":
                                 Assert.ThrowsException<ModuleLoadException>(trapExpected, $"{command.line}");
                                 continue;
+                            case "out of bounds memory access":
+                                // A data segment that does not fit its memory: the module is valid, creating an instance traps.
+                                try
+                                {
+                                    Compile.FromBinary<TExports>(Path.Combine(pathBase, assert.filename))(imports);
+                                }
+                                catch (MemoryAccessOutOfRangeException)
+                                {
+                                    continue;
+                                }
+                                catch (OverflowException)
+                                {
+                                    continue;
+                                }
+                                throw new AssertFailedException($"{command.line} should have thrown an exception but did not.");
                             default:
                                 throw new AssertFailedException($"{command.line}: {assert.text} doesn't have a test procedure set up.");
                         }
