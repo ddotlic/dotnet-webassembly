@@ -19,8 +19,12 @@ public class Int32TruncateFloat32UnsignedTests
             new Int32TruncateFloat32Unsigned(),
             new End());
 
-        foreach (var value in new[] { 0, 1.5f, -1.5f })
-            Assert.AreEqual((int)value, exports.Test(value));
+        // 3000000000 only fits because the result is unsigned.
+        foreach (var value in new[] { 0, 1.5f, -0.5f, 3000000000f })
+            Assert.AreEqual((int)(uint)value, exports.Test(value));
+
+        // Truncation gives -1, which no unsigned integer can hold; the specification requires a trap.
+        Assert.ThrowsException<System.OverflowException>(() => exports.Test(-1.5f));
 
         const float exceptional = 123445678901234f;
         Assert.ThrowsException<System.OverflowException>(() => exports.Test(exceptional));

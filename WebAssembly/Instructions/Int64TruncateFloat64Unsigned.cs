@@ -26,7 +26,8 @@ public class Int64TruncateFloat64Unsigned : SimpleInstruction
 
         context.PopStackNoReturn(OpCode.Int64TruncateFloat64Unsigned, WebAssemblyValueType.Float64);
 
-        context.Emit(OpCodes.Conv_Ovf_I8_Un);
+        // Not the ".un" form: that one reads its operand as an unsigned integer and still produces a signed result.
+        context.Emit(OpCodes.Conv_Ovf_U8);
 
         stack.Push(WebAssemblyValueType.Int64);
     }

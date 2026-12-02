@@ -22,6 +22,11 @@ public abstract class ValueTwoToOneInstruction : SimpleInstruction
         context.PopStackNoReturn(this.OpCode, this.ValueType, this.ValueType);
         stack.Push(this.ValueType);
 
-        context.Emit(this.EmittedOpCode);
+        this.EmitOperation(context);
     }
+
+    /// <summary>
+    /// Emits the operation itself; by default that is the single <see cref="EmittedOpCode"/>.
+    /// </summary>
+    private protected virtual void EmitOperation(CompilationContext context) => context.Emit(this.EmittedOpCode);
 }
