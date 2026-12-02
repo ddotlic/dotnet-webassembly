@@ -29,7 +29,7 @@ public class Unreachable : SimpleInstruction
         context.Emit(OpCodes.Newobj, typeof(UnreachableException).GetTypeInfo().DeclaredConstructors.First(c => c.GetParameters().Length == 0));
         context.Emit(OpCodes.Throw);
 
-        //Mark the subsequent code within this function is unreachable
-        context.MarkUnreachable(functionWide: true);
+        //Mark the subsequent code within this block is unreachable
+        context.MarkUnreachable();
     }
 }

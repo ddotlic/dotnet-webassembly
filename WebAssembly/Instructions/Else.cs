@@ -1,4 +1,5 @@
 using System.Reflection.Emit;
+using WebAssembly.Runtime;
 using WebAssembly.Runtime.Compilation;
 
 namespace WebAssembly.Instructions;
@@ -29,12 +30,15 @@ public class Else : SimpleInstruction
             context.PopStackNoReturn(OpCode.Else, expectedType);
         }
 
-        var afterElse = context.DefineLabel();
-        context.Emit(OpCodes.Br, afterElse);
+        // The first branch has to leave exactly its result behind, so that the second starts where the first did.
+        if (context.Stack.Count != context.CurrentBlockInitialStackSize)
+            throw new StackSizeIncorrectException(OpCode.Else, context.CurrentBlockInitialStackSize, context.Stack.Count);
 
-        var target = checked((uint)context.Depth.Count) - 1;
-        context.MarkLabel(context.Labels[target]);
-        context.Labels[target] = afterElse;
+        if (context.TakePendingElse() is not { } otherwise)
+            throw new OpCodeCompilationException(OpCode.Else, "can only follow the first branch of an if.");
+
+        context.Emit(OpCodes.Br, context.Labels[checked((uint)context.Depth.Count) - 1]);
+        context.MarkLabel(otherwise);
 
         //Else-block is reachable even if the then-block is unreachable
         context.MarkReachable();

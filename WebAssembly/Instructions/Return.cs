@@ -55,7 +55,7 @@ public class Return : SimpleInstruction
 
         context.Emit(OpCodes.Ret);
 
-        //Mark the subsequent code within this function is unreachable
-        context.MarkUnreachable(functionWide: true);
+        //Mark the subsequent code within this block is unreachable
+        context.MarkUnreachable();
     }
 }

@@ -54,6 +54,7 @@ internal sealed class CompilationContext(CompilerConfiguration configuration)
         this.Labels.Clear();
         this.LoopLabels.Clear();
         this.Stack.Clear();
+        this.branchValueLocals.Clear();
         this.BlockContexts.Clear();
         this.BlockContexts.Add(this.Depth.Count, new BlockContext());
 
@@ -124,6 +125,9 @@ internal sealed class CompilationContext(CompilerConfiguration configuration)
 
     public readonly Dictionary<int, BlockContext> BlockContexts = [];
 
+    // Locals that hold the value a branch carries while the values beneath it are discarded, one per type per function.
+    private readonly Dictionary<WebAssemblyValueType, LocalBuilder> branchValueLocals = [];
+
     public WebAssemblyValueType[] CheckedLocals => Locals ?? throw new InvalidOperationException();
 
     public Signature[] CheckedFunctionSignatures => FunctionSignatures ?? throw new InvalidOperationException();
@@ -185,6 +189,8 @@ internal sealed class CompilationContext(CompilerConfiguration configuration)
     public void Emit(ILOpCode opcode, MethodInfo meth) => CheckedGenerator.Emit(opcode, meth);
 
     public void Emit(ILOpCode opcode, ConstructorInfo con) => CheckedGenerator.Emit(opcode, con);
+
+    public void Emit(ILOpCode opcode, LocalBuilder local) => CheckedGenerator.Emit(opcode, local);
 
     public LocalBuilder DeclareLocal(Type localType) => CheckedGenerator.DeclareLocal(localType);
 
@@ -334,20 +340,67 @@ internal sealed class CompilationContext(CompilerConfiguration configuration)
     private BlockContext CurrentBlockContext => this.BlockContexts[this.Depth.Count];
 
     /// <summary>
+    /// Hands out, once, the label that the condition of the current "if" jumps to when it is false.
+    /// </summary>
+    public Label? TakePendingElse()
+    {
+        var block = this.CurrentBlockContext;
+        var label = block.PendingElse;
+        block.PendingElse = null;
+        return label;
+    }
+
+    /// <summary>
+    /// The size of the stack when the current block was entered.
+    /// </summary>
+    public int CurrentBlockInitialStackSize => this.CurrentBlockContext.InitialStackSize;
+
+    /// <summary>
+    /// Counts the values that a branch to the label at the given relative depth leaves behind: everything pushed since
+    /// the target was entered, other than the value the label takes.  WebAssembly discards them implicitly, but the CLR
+    /// requires every path into a label to arrive with the same stack, so the branch has to pop them itself.
+    /// </summary>
+    public int GetBranchSurplus(uint relativeDepth, bool carriesValue)
+    {
+        // Nothing in an unreachable stretch executes, and the tracked stack no longer mirrors the real one there.
+        if (this.IsUnreachable)
+            return 0;
+
+        var target = this.BlockContexts[this.Depth.Count - checked((int)relativeDepth)];
+        return this.Stack.Count - target.InitialStackSize - (carriesValue ? 1 : 0);
+    }
+
+    /// <summary>
+    /// Emits the pops for <see cref="GetBranchSurplus"/>, keeping the carried value (if any) on top.
+    /// </summary>
+    public void EmitBranchUnwind(int surplus, WebAssemblyValueType? carried)
+    {
+        if (surplus <= 0)
+            return;
+
+        LocalBuilder? value = null;
+        if (carried.HasValue)
+        {
+            if (!this.branchValueLocals.TryGetValue(carried.Value, out value))
+                this.branchValueLocals.Add(carried.Value, value = this.DeclareLocal(carried.Value.ToSystemType()));
+
+            this.Emit(OpCodes.Stloc, value);
+        }
+
+        for (var i = 0; i < surplus; i++)
+            this.Emit(OpCodes.Pop);
+
+        if (value != null)
+            this.Emit(OpCodes.Ldloc, value);
+    }
+
+    /// <summary>
     /// Marks the subsequent instructions as unreachable.
     /// </summary>
-    public void MarkUnreachable(bool functionWide = false)
+    public void MarkUnreachable()
     {
         var blockContext = this.CurrentBlockContext;
         blockContext.MarkUnreachable();
-
-        if (functionWide)
-        {
-            for (var i = this.Depth.Count; i > 1; i--)
-            {
-                this.BlockContexts[i].MarkUnreachable();
-            }
-        }
 
         //Revert the stack state into beginning of the current block
         //This is based on the validation algorithm defined in WASM spec.

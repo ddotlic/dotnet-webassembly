@@ -49,9 +49,24 @@ public class End : SimpleInstruction
         }
         else
         {
+            var expectedSize = context.CurrentBlockInitialStackSize;
             if (blockType.TryToValueType(out var expectedType))
             {
                 context.ValidateStack(OpCode.End, expectedType);
+                expectedSize++;
+            }
+
+            // A block has to leave exactly its result behind.
+            if (stack.Count != expectedSize)
+                throw new StackSizeIncorrectException(OpCode.End, expectedSize, stack.Count);
+
+            // An "if" without an "else" skips straight to its end when its condition is false, so it cannot produce a value.
+            if (context.TakePendingElse() is { } otherwise)
+            {
+                if (blockType != BlockType.Empty)
+                    throw new StackTooSmallException(OpCode.Else, 1, 0);
+
+                context.MarkLabel(otherwise);
             }
 
             context.BlockContexts.Remove(context.Depth.Count);

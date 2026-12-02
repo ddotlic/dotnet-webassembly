@@ -38,10 +38,12 @@ public class If : BlockTypeInstruction
     {
         context.PopStackNoReturn(OpCode.If, WebAssemblyValueType.Int32);
 
-        var label = context.DefineLabel();
-        context.Labels.Add(checked((uint)context.Depth.Count), label);
+        // A branch to an "if" goes to its end, but a false condition goes to its "else": two different places.
+        var end = context.DefineLabel();
+        var otherwise = context.DefineLabel();
+        context.Labels.Add(checked((uint)context.Depth.Count), end);
         context.Depth.Push(this);
-        context.BlockContexts.Add(context.Depth.Count, new BlockContext(context.Stack.Count));
-        context.Emit(OpCodes.Brfalse, label);
+        context.BlockContexts.Add(context.Depth.Count, new BlockContext(context.Stack.Count) { PendingElse = otherwise });
+        context.Emit(OpCodes.Brfalse, otherwise);
     }
 }

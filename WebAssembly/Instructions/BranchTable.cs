@@ -123,21 +123,50 @@ public class BranchTable : Instruction, IEquatable<BranchTable>
     {
         context.PopStackNoReturn(OpCode.BranchTable, WebAssemblyValueType.Int32);
 
-        var defaultLabelType = context.Depth.ElementAt(checked((int)this.DefaultLabel));
-        if (defaultLabelType.OpCode != OpCode.Loop && defaultLabelType.Type.TryToValueType(out var expectedType))
+        // A branch to a loop goes back to its start, which takes no value whatever the loop itself produces.
+        static BlockType LabelType(BlockTypeInstruction target) => target.OpCode == OpCode.Loop ? BlockType.Empty : target.Type;
+
+        var defaultLabelType = LabelType(context.Depth.ElementAt(checked((int)this.DefaultLabel)));
+        WebAssemblyValueType? carried = null;
+        if (defaultLabelType.TryToValueType(out var expectedType))
+        {
             context.ValidateStack(this.OpCode, expectedType);
+            carried = expectedType;
+        }
 
         //All target labels should have the same type
         foreach (var label in this.Labels)
         {
-            var labelType = context.Depth.ElementAt(checked((int)label)).Type;
-            if (labelType != defaultLabelType.Type)
-                throw new LabelTypeMismatchException(this.OpCode, defaultLabelType.Type, labelType);
+            var labelType = LabelType(context.Depth.ElementAt(checked((int)label)));
+            if (labelType != defaultLabelType)
+                throw new LabelTypeMismatchException(this.OpCode, defaultLabelType, labelType);
         }
 
+        // Targets differ in how much of the stack they discard, so each one that discards anything is reached through
+        // a short stretch of its own that pops and then jumps on.
         var blockDepth = checked((uint)context.Depth.Count);
-        context.Emit(OpCodes.Switch, this.Labels.Select(index => context.Labels[blockDepth - index - 1]).ToArray());
-        context.Emit(OpCodes.Br, context.Labels[blockDepth - this.DefaultLabel - 1]);
+        var unwinds = new Dictionary<uint, (Label Entry, int Surplus)>();
+        Label Resolve(uint index)
+        {
+            var surplus = context.GetBranchSurplus(index, carried.HasValue);
+            if (surplus <= 0)
+                return context.Labels[blockDepth - index - 1];
+
+            if (!unwinds.TryGetValue(index, out var unwind))
+                unwinds.Add(index, unwind = (context.DefineLabel(), surplus));
+
+            return unwind.Entry;
+        }
+
+        context.Emit(OpCodes.Switch, this.Labels.Select(Resolve).ToArray());
+        context.Emit(OpCodes.Br, Resolve(this.DefaultLabel));
+
+        foreach (var unwind in unwinds)
+        {
+            context.MarkLabel(unwind.Value.Entry);
+            context.EmitBranchUnwind(unwind.Value.Surplus, carried);
+            context.Emit(OpCodes.Br, context.Labels[blockDepth - unwind.Key - 1]);
+        }
 
         //Mark the subsequent code within this block is unreachable
         context.MarkUnreachable();

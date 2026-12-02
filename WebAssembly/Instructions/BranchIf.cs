@@ -66,10 +66,27 @@ public class BranchIf : Instruction
         context.PopStackNoReturn(this.OpCode, WebAssemblyValueType.Int32);
 
         var blockType = context.Depth.ElementAt(checked((int)this.Index));
-        if (blockType.Type.TryToValueType(out var expectedType))
+        WebAssemblyValueType? carried = null;
+        if (blockType.OpCode != OpCode.Loop && blockType.Type.TryToValueType(out var expectedType))
+        {
             context.ValidateStack(this.OpCode, expectedType);
+            carried = expectedType;
+        }
 
-        context.Emit(OpCodes.Brtrue, context.Labels[checked((uint)context.Depth.Count) - this.Index - 1]);
+        var target = context.Labels[checked((uint)context.Depth.Count) - this.Index - 1];
+        var surplus = context.GetBranchSurplus(this.Index, carried.HasValue);
+        if (surplus <= 0)
+        {
+            context.Emit(OpCodes.Brtrue, target);
+            return;
+        }
+
+        // The branch discards values that have to stay when it is not taken, so the pops go on a path of their own.
+        var notTaken = context.DefineLabel();
+        context.Emit(OpCodes.Brfalse, notTaken);
+        context.EmitBranchUnwind(surplus, carried);
+        context.Emit(OpCodes.Br, target);
+        context.MarkLabel(notTaken);
     }
 
     /// <summary>

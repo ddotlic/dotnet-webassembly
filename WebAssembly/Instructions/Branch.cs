@@ -70,9 +70,14 @@ public class Branch : Instruction
     internal sealed override void Compile(CompilationContext context)
     {
         var blockType = context.Depth.ElementAt(checked((int)this.Index));
+        WebAssemblyValueType? carried = null;
         if (blockType.OpCode != OpCode.Loop && blockType.Type.TryToValueType(out var expectedType))
+        {
             context.ValidateStack(this.OpCode, expectedType);
+            carried = expectedType;
+        }
 
+        context.EmitBranchUnwind(context.GetBranchSurplus(this.Index, carried.HasValue), carried);
         context.Emit(OpCodes.Br, context.Labels[checked((uint)context.Depth.Count) - this.Index - 1]);
 
         //Mark the subsequent code within this block is unreachable
