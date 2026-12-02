@@ -298,7 +298,6 @@ static class SpecTestRunner
                             case "duplicate export name":
                             case "unknown table":
                             case "unknown local":
-                            case "multiple memories":
                             case "size minimum must not be greater than maximum":
                             case "memory size must be at most 65536 pages (4GiB)":
                             case "unknown label":
@@ -330,6 +329,11 @@ static class SpecTestRunner
                                 throw new AssertFailedException($"{command.line} should have thrown an exception but did not.");
                             case "multiple tables":
                                 Assert.ThrowsException<ModuleLoadException>(trapExpected, $"{command.line}");
+                                continue;
+                            case "multiple memories":
+                                // These files predate the multi-memory proposal, which made such modules valid and took the
+                                // assertions out of the specification's tests.  The expectation is therefore inverted.
+                                trapExpected();
                                 continue;
                             default:
                                 throw new AssertFailedException($"{command.line}: {assert.text} doesn't have a test procedure set up.");

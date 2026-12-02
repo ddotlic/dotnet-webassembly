@@ -81,7 +81,7 @@ public abstract class Vec128LoadLane : SimdMemoryLaneInstruction
 
         // Stack is now: [address:i32]
         // Handle the memory address: address calculation, range check, and pointer to memory
-        MemoryImmediateInstruction.EmitMemoryAccessProlog(context, OpCode, Offset, Flags, Size);
+        MemoryImmediateInstruction.EmitMemoryAccessProlog(context, OpCode, MemoryIndex, Offset, Flags, Size);
 
         // Stack is now: [memory_pointer]
         // Load the byte from memory

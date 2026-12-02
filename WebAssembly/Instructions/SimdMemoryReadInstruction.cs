@@ -32,7 +32,7 @@ public abstract class SimdMemoryReadInstruction : SimdMemoryImmediateInstruction
 
         // The "unaligned." prefix is only valid immediately before an indirect load, so it cannot be left to the prolog:
         // a whole-vector load is a call (which reads unaligned memory anyway), and prefixing a call is an invalid program.
-        MemoryImmediateInstruction.EmitMemoryAccessProlog(context, OpCode, Offset, Flags, Size, emitAlignment: false);
+        MemoryImmediateInstruction.EmitMemoryAccessProlog(context, OpCode, MemoryIndex, Offset, Flags, Size, emitAlignment: false);
 
         var loadOpCodes = LoadOpCodes;
         if (loadOpCodes.Length != 0)

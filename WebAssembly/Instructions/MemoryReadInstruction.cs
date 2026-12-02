@@ -23,7 +23,7 @@ public abstract class MemoryReadInstruction : MemoryImmediateInstruction
     
     internal sealed override void Compile(CompilationContext context)
     { 
-        EmitMemoryAccessProlog(context, OpCode, Offset, Flags, Size);
+        EmitMemoryAccessProlog(context, OpCode, MemoryIndex, Offset, Flags, Size);
 
         context.Emit(this.EmittedOpCode);
         var conversion = this.ConversionOpCode;

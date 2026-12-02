@@ -89,7 +89,7 @@ public abstract class Vec128StoreLane : SimdMemoryLaneInstruction
         // NOTE: do NOT emit Unaligned since we CANNOT follow with the Stind_* instruction immediately.
         //  turns out Unaligned must be IMMEDIATELY followed by Ldind_* or Stind_*, otherwise
         //  the IL compiler will throw the `InvalidProgramException`
-        MemoryImmediateInstruction.EmitMemoryAccessProlog(context, OpCode, Offset, Flags, Size, false);
+        MemoryImmediateInstruction.EmitMemoryAccessProlog(context, OpCode, MemoryIndex, Offset, Flags, Size, false);
 
         // Stack is now: [memory_pointer]
         // Load lane value and store

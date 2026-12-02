@@ -20,37 +20,25 @@ public abstract class SimdMemoryImmediateInstruction : SimdInstruction, IEquatab
     /// </summary>
     public uint Offset { get; set; }
 
+    /// <summary>
+    /// The index of the linear memory to access, 0 unless the module has more than one.
+    /// </summary>
+    public uint MemoryIndex { get; set; }
+
     private protected SimdMemoryImmediateInstruction()
     {
     }
 
     private protected SimdMemoryImmediateInstruction(Reader reader)
     {
-        Flags = ReadFlags(reader);
+        (Flags, MemoryIndex) = ReadFlags(reader);
         Offset = reader.ReadVarUInt32();
-    }
-
-    /// <summary>
-    /// Reads the alignment immediate that every SIMD memory instruction starts with.
-    /// </summary>
-    /// <exception cref="ModuleLoadException">The instruction addresses a memory other than the first one.</exception>
-    internal static Options ReadFlags(Reader reader)
-    {
-        var offset = reader.Offset;
-        var flags = (Options)reader.ReadVarUInt32();
-
-        // Bit 6 announces that a memory index follows (the multi-memory proposal).  Carrying on as if it were absent
-        // would shift every remaining immediate by one byte and misread the rest of the function.
-        if (((uint)flags & 0x40) != 0)
-            throw new ModuleLoadException("Memory instructions with a memory index (multiple memories) are not supported.", offset);
-
-        return flags;
     }
 
     internal sealed override void WriteTo(Writer writer)
     {
         base.WriteTo(writer);
-        writer.WriteVar((uint)this.Flags);
+        WriteFlags(writer, this.Flags, this.MemoryIndex);
         writer.WriteVar(this.Offset);
     }
 
@@ -85,11 +73,13 @@ public abstract class SimdMemoryImmediateInstruction : SimdInstruction, IEquatab
     public bool Equals(SimdMemoryImmediateInstruction? other) =>
         base.Equals(other)
         && other.Flags == this.Flags
-        && other.Offset == this.Offset;
+        && other.Offset == this.Offset
+        && other.MemoryIndex == this.MemoryIndex;
 
     /// <summary>
     /// Returns a simple hash code based on the value of the instruction.
     /// </summary>
     /// <returns>The hash code.</returns>
-    public override int GetHashCode() => HashCode.Combine(base.GetHashCode(), (int)this.Flags, (int)this.Offset);
+    public override int GetHashCode()
+    => HashCode.Combine(HashCode.Combine(base.GetHashCode(), (int)this.Flags, (int)this.Offset), (int)this.MemoryIndex);
 }

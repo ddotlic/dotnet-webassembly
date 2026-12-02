@@ -54,20 +54,57 @@ public abstract class MemoryImmediateInstruction : Instruction, IEquatable<Memor
     /// </summary>
     public uint Offset { get; set; }
 
+    /// <summary>
+    /// The index of the linear memory to access, 0 unless the module has more than one.
+    /// </summary>
+    public uint MemoryIndex { get; set; }
+
+    /// <summary>
+    /// The bit of the alignment immediate that announces a memory index between it and the offset.
+    /// </summary>
+    private const uint HasMemoryIndex = 0x40;
+
     private protected MemoryImmediateInstruction()
     {
     }
 
     private protected MemoryImmediateInstruction(Reader reader)
     {
-        Flags = (Options)reader.ReadVarUInt32();
+        (Flags, MemoryIndex) = ReadFlags(reader);
         Offset = reader.ReadVarUInt32();
+    }
+
+    /// <summary>
+    /// Reads the alignment immediate that every memory access instruction starts with, and the memory index if it announces one.
+    /// </summary>
+    internal static (Options Flags, uint MemoryIndex) ReadFlags(Reader reader)
+    {
+        var flags = reader.ReadVarUInt32();
+
+        return (flags & HasMemoryIndex) == 0
+            ? ((Options)flags, 0)
+            : ((Options)(flags & ~HasMemoryIndex), reader.ReadVarUInt32());
+    }
+
+    /// <summary>
+    /// Writes what <see cref="ReadFlags"/> reads; the first memory is addressed in the form that has no memory index.
+    /// </summary>
+    internal static void WriteFlags(Writer writer, Options flags, uint memoryIndex)
+    {
+        if (memoryIndex == 0)
+        {
+            writer.WriteVar((uint)flags);
+            return;
+        }
+
+        writer.WriteVar((uint)flags | HasMemoryIndex);
+        writer.WriteVar(memoryIndex);
     }
 
     internal sealed override void WriteTo(Writer writer)
     {
         writer.Write((byte)this.OpCode);
-        writer.WriteVar((uint)this.Flags);
+        WriteFlags(writer, this.Flags, this.MemoryIndex);
         writer.WriteVar(this.Offset);
     }
 
@@ -91,13 +128,14 @@ public abstract class MemoryImmediateInstruction : Instruction, IEquatable<Memor
         && other.OpCode == this.OpCode
         && other.Flags == this.Flags
         && other.Offset == this.Offset
+        && other.MemoryIndex == this.MemoryIndex
         ;
 
     /// <summary>
     /// Returns a simple hash code based on the value of the instruction.
     /// </summary>
     /// <returns>The hash code.</returns>
-    public override int GetHashCode() => HashCode.Combine((int)this.OpCode, (int)this.Flags, (int)this.Offset);
+    public override int GetHashCode() => HashCode.Combine(HashCode.Combine((int)this.OpCode, (int)this.Flags, (int)this.Offset), (int)this.MemoryIndex);
 
     private protected abstract WebAssemblyValueType Type { get; }
 
@@ -115,9 +153,9 @@ public abstract class MemoryImmediateInstruction : Instruction, IEquatable<Memor
         _ => throw new InvalidOperationException(),// Shouldn't be possible.
     };
 
-    internal static void EmitRangeCheck(CompilationContext context, byte size)
+    internal static void EmitRangeCheck(CompilationContext context, uint memoryIndex, byte size)
     {
-        context.EmitLoadThis();
+        context.EmitLoadMemory(memoryIndex);
         context.Emit(OpCodes.Call, context[RangeCheckHelper(size), CreateRangeCheck]);
     }
 
@@ -142,7 +180,7 @@ public abstract class MemoryImmediateInstruction : Instruction, IEquatable<Memor
             context.Emit(OpCodes.Unaligned, alignment);
     }
     
-    internal static void EmitMemoryAccessProlog(CompilationContext context, OpCode opCode, uint offset, Options flags, byte size, bool emitAlignment = true)
+    internal static void EmitMemoryAccessProlog(CompilationContext context, OpCode opCode, uint memoryIndex, uint offset, Options flags, byte size, bool emitAlignment = true)
     {
         context.PopStackNoReturn(opCode, WebAssemblyValueType.Int32);
 
@@ -152,10 +190,9 @@ public abstract class MemoryImmediateInstruction : Instruction, IEquatable<Memor
             context.Emit(OpCodes.Add_Ovf_Un);
         }
 
-        EmitRangeCheck(context, size);
+        EmitRangeCheck(context, memoryIndex, size);
 
-        context.EmitLoadThis();
-        context.Emit(OpCodes.Ldfld, context.CheckedMemory);
+        context.EmitLoadMemory(memoryIndex);
         context.Emit(OpCodes.Call, UnmanagedMemory.StartGetter);
         context.Emit(OpCodes.Add);
         
@@ -164,9 +201,6 @@ public abstract class MemoryImmediateInstruction : Instruction, IEquatable<Memor
     
     internal static MethodBuilder CreateRangeCheck(HelperMethod helper, CompilationContext context)
     {
-        if (context.Memory == null)
-            throw new CompilerException("Cannot use instructions that depend on linear memory when linear memory is not defined.");
-
         byte size;
         switch (helper)
         {
@@ -192,11 +226,10 @@ public abstract class MemoryImmediateInstruction : Instruction, IEquatable<Memor
             $"☣ Range Check {size}",
             CompilationContext.HelperMethodAttributes,
             typeof(uint),
-            [typeof(uint), context.CheckedExportsBuilder]
+            [typeof(uint), typeof(UnmanagedMemory)] // The memory is a parameter so that one helper serves every memory of the module.
             );
         var il = builder.GetILGenerator();
         il.Emit(OpCodes.Ldarg_1);
-        il.Emit(OpCodes.Ldfld, context.Memory);
         il.Emit(OpCodes.Call, UnmanagedMemory.SizeGetter);
         il.Emit(OpCodes.Ldarg_0);
         il.Emit(OpCodes.Ldc_I4_S, size);

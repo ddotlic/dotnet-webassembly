@@ -26,14 +26,12 @@ public abstract class MemoryWriteInstruction : MemoryImmediateInstruction
         context.PopStackNoReturn(this.OpCode, this.Type, WebAssemblyValueType.Int32);
 
         Int32Constant.Emit(context, (int)this.Offset);
-        context.EmitLoadThis();
+        context.EmitLoadMemory(this.MemoryIndex);
         context.Emit(OpCodes.Call, context[this.StoreHelper, this.CreateStoreMethod]);
     }
 
     private MethodBuilder CreateStoreMethod(HelperMethod helper, CompilationContext context)
     {
-        var memory = context.Memory ??
-            throw new CompilerException("Cannot use instructions that depend on linear memory when linear memory is not defined.");
         var builder = context.CheckedExportsBuilder.DefineMethod(
             $"☣ {helper}",
             CompilationContext.HelperMethodAttributes,
@@ -42,7 +40,7 @@ public abstract class MemoryWriteInstruction : MemoryImmediateInstruction
                     typeof(uint), //Address
 					this.Type.ToSystemType(), //Value
 					typeof(uint), //Offset
-					context.CheckedExportsBuilder,
+					typeof(UnmanagedMemory),
             ]
             );
         var il = builder.GetILGenerator();
@@ -53,7 +51,6 @@ public abstract class MemoryWriteInstruction : MemoryImmediateInstruction
         il.Emit(OpCodes.Ldarg_3);
         il.Emit(OpCodes.Call, context[RangeCheckHelper(this.Size), CreateRangeCheck]);
         il.Emit(OpCodes.Ldarg_3);
-        il.Emit(OpCodes.Ldfld, memory);
         il.Emit(OpCodes.Call, UnmanagedMemory.StartGetter);
         il.Emit(OpCodes.Add);
         il.Emit(OpCodes.Ldarg_1);

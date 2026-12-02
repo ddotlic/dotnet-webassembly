@@ -15,6 +15,11 @@ public class Data
     /// </summary>
     public uint Index { get; set; }
 
+    /// <summary>
+    /// The leading value of a segment that names its memory; without it (a value of 0), the segment targets the first one.
+    /// </summary>
+    private const uint HasMemoryIndex = 2;
+
     [DebuggerBrowsable(DebuggerBrowsableState.Never)] //Wrapped by a property
     private IList<Instruction>? initializerExpression;
 
@@ -50,7 +55,12 @@ public class Data
 
     internal Data(Reader reader)
     {
-        this.Index = reader.ReadVarUInt32();
+        var startingOffset = reader.Offset;
+        var kind = reader.ReadVarUInt32();
+        if (kind is not 0 and not HasMemoryIndex)
+            throw new ModuleLoadException($"Data segment kind of {kind} is not supported.", startingOffset);
+
+        this.Index = kind == 0 ? 0 : reader.ReadVarUInt32();
         this.initializerExpression = Instruction.ParseInitializerExpression(reader).ToList();
         this.rawData = reader.ReadBytes(reader.ReadVarUInt32());
     }
@@ -63,6 +73,10 @@ public class Data
 
     internal void WriteTo(Writer writer)
     {
+        // For the first memory, the index of 0 written below is at once the leading value that says none follows.
+        if (this.Index != 0)
+            writer.WriteVar(HasMemoryIndex);
+
         writer.WriteVar(this.Index);
         foreach (var instruction in this.InitializerExpression)
             instruction.WriteTo(writer);

@@ -34,7 +34,7 @@ public abstract class SimdMemoryWriteInstruction : SimdMemoryImmediateInstructio
         // Handle the memory address: address calculation, range check, and pointer to memory.
         // No "unaligned." prefix: it is only valid immediately before an indirect store, and the store below is a call
         // to Vector128.Store, which writes unaligned memory regardless.
-        MemoryImmediateInstruction.EmitMemoryAccessProlog(context, OpCode, Offset, Flags, Size, emitAlignment: false);
+        MemoryImmediateInstruction.EmitMemoryAccessProlog(context, OpCode, MemoryIndex, Offset, Flags, Size, emitAlignment: false);
 
         // Stack is now: [memory_pointer]
         // We need to swap so the vector is first, then pointer

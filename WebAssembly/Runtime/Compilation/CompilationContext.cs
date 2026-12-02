@@ -107,7 +107,8 @@ internal sealed class CompilationContext(CompilerConfiguration configuration)
 
     public Signature? Signature;
 
-    public FieldBuilder? Memory;
+    // The fields holding the linear memories, by memory index: imported ones first, then those the module defines.
+    public readonly List<FieldBuilder> Memories = [];
 
     public WebAssemblyValueType[]? Locals;
 
@@ -131,8 +132,6 @@ internal sealed class CompilationContext(CompilerConfiguration configuration)
 
     public Signature[] CheckedTypes => Types ?? throw new InvalidOperationException();
 
-    public FieldBuilder CheckedMemory => Memory ?? throw new InvalidOperationException();
-
     public TypeBuilder CheckedExportsBuilder
     {
         get => this.ExportsBuilder ?? throw new InvalidOperationException();
@@ -151,6 +150,19 @@ internal sealed class CompilationContext(CompilerConfiguration configuration)
     public void MarkLabel(Label loc) => CheckedGenerator.MarkLabel(loc);
 
     public void EmitLoadThis() => CheckedGenerator.EmitLoadArg(CheckedSignature.ParameterTypes.Length);
+
+    public void EmitLoadMemory(uint index)
+    {
+        if (index >= this.Memories.Count)
+        {
+            throw new CompilerException(this.Memories.Count == 0
+                ? "Cannot use instructions that depend on linear memory when linear memory is not defined."
+                : $"Memory index {index} is out of range, the module has {this.Memories.Count} linear memories.");
+        }
+
+        this.EmitLoadThis();
+        this.Emit(OpCodes.Ldfld, this.Memories[(int)index]);
+    }
 
     public void Emit(ILOpCode opcode) => CheckedGenerator.Emit(opcode);
 

@@ -19,6 +19,11 @@ public abstract class SimdMemoryLaneInstruction : SimdInstruction, IEquatable<Si
     public uint Offset { get; set; }
 
     /// <summary>
+    /// The index of the linear memory to access, 0 unless the module has more than one.
+    /// </summary>
+    public uint MemoryIndex { get; set; }
+
+    /// <summary>
     /// The index of the lane to operate on.
     /// </summary>
     public byte LaneIndex { get; set; }
@@ -29,7 +34,7 @@ public abstract class SimdMemoryLaneInstruction : SimdInstruction, IEquatable<Si
 
     private protected SimdMemoryLaneInstruction(Reader reader)
     {
-        Flags = SimdMemoryImmediateInstruction.ReadFlags(reader);
+        (Flags, MemoryIndex) = ReadFlags(reader);
         Offset = reader.ReadVarUInt32();
         LaneIndex = reader.ReadByte();
     }
@@ -37,7 +42,7 @@ public abstract class SimdMemoryLaneInstruction : SimdInstruction, IEquatable<Si
     internal sealed override void WriteTo(Writer writer)
     {
         base.WriteTo(writer);
-        writer.WriteVar((uint)this.Flags);
+        WriteFlags(writer, this.Flags, this.MemoryIndex);
         writer.WriteVar(this.Offset);
         writer.Write(this.LaneIndex);
     }
@@ -63,6 +68,7 @@ public abstract class SimdMemoryLaneInstruction : SimdInstruction, IEquatable<Si
         base.Equals(other)
         && other.Flags == this.Flags
         && other.Offset == this.Offset
+        && other.MemoryIndex == this.MemoryIndex
         && other.LaneIndex == this.LaneIndex;
 
     /// <summary>
@@ -70,5 +76,5 @@ public abstract class SimdMemoryLaneInstruction : SimdInstruction, IEquatable<Si
     /// </summary>
     /// <returns>The hash code.</returns>
     public override int GetHashCode()
-    => HashCode.Combine(HashCode.Combine(base.GetHashCode(), (int)this.Flags, (int)this.Offset), this.LaneIndex);
+    => HashCode.Combine(HashCode.Combine(base.GetHashCode(), (int)this.Flags, (int)this.Offset), (int)this.MemoryIndex, this.LaneIndex);
 }

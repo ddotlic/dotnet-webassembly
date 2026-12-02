@@ -15,9 +15,18 @@ public class MemoryGrow : Instruction
     public sealed override OpCode OpCode => OpCode.MemoryGrow;
 
     /// <summary>
-    /// Not currently used.
+    /// The index of the linear memory to grow, 0 unless the module has more than one.
     /// </summary>
-    public byte Reserved { get; set; }
+    public uint MemoryIndex { get; set; }
+
+    /// <summary>
+    /// The immediate as it was known while only one memory could exist: reserved, and always 0.  It has since become <see cref="MemoryIndex"/>, which this mirrors.
+    /// </summary>
+    public byte Reserved
+    {
+        get => (byte)this.MemoryIndex;
+        set => this.MemoryIndex = value;
+    }
 
     /// <summary>
     /// Creates a new  <see cref="MemoryGrow"/> instance.
@@ -28,13 +37,13 @@ public class MemoryGrow : Instruction
 
     internal MemoryGrow(Reader reader)
     {
-        Reserved = reader.ReadVarUInt1();
+        MemoryIndex = reader.ReadVarUInt32();
     }
 
     internal sealed override void WriteTo(Writer writer)
     {
         writer.Write((byte)OpCode.MemoryGrow);
-        writer.Write(this.Reserved);
+        writer.WriteVar(this.MemoryIndex);
     }
 
     /// <summary>
@@ -44,22 +53,21 @@ public class MemoryGrow : Instruction
     /// <returns>True if they have the same type and value, otherwise false.</returns>
     public override bool Equals(Instruction? other) =>
         other is MemoryGrow instruction
-        && instruction.Reserved == this.Reserved
+        && instruction.MemoryIndex == this.MemoryIndex
         ;
 
     /// <summary>
     /// Returns a simple hash code based on the value of the instruction.
     /// </summary>
     /// <returns>The hash code.</returns>
-    public override int GetHashCode() => HashCode.Combine((int)this.OpCode, this.Reserved);
+    public override int GetHashCode() => HashCode.Combine((int)this.OpCode, (int)this.MemoryIndex);
 
     internal sealed override void Compile(CompilationContext context)
     {
         //Assuming validation passes, the remaining type will be Int32.
         context.ValidateStack(OpCode.MemoryGrow, WebAssemblyValueType.Int32);
 
-        context.EmitLoadThis();
-        context.Emit(OpCodes.Ldfld, context.CheckedMemory);
+        context.EmitLoadMemory(this.MemoryIndex);
         context.Emit(OpCodes.Call, context[HelperMethod.GrowMemory, (helper, c) =>
         {
             var builder = c.CheckedExportsBuilder.DefineMethod(

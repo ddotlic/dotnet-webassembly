@@ -234,7 +234,6 @@ public static class Compile
         var context = new CompilationContext(configuration);
         var exportsBuilder = context.CheckedExportsBuilder = module.DefineType("CompiledExports", ClassAttributes, exportContainer);
         MethodBuilder? importedMemoryProvider = null;
-        FieldBuilder? memory = null;
 
         ILGenerator instanceConstructorIL;
         {
@@ -298,9 +297,8 @@ public static class Compile
                         functionSignatures,
                         importedGlobals,
                         globals,
-                        memory,
                         functionTable
-                    ) = SectionImport(reader, context, importedMemoryProvider, configuration, signatures, exportsBuilder, instanceConstructorIL, emptyTypes, memory, functionTable);
+                    ) = SectionImport(reader, context, importedMemoryProvider, configuration, signatures, exportsBuilder, instanceConstructorIL, emptyTypes, functionTable);
                     break;
 
                 case Section.Function:
@@ -407,39 +405,9 @@ public static class Compile
 
                 case Section.Memory:
                     {
-                        var preCountOffset = reader.Offset;
                         var count = reader.ReadVarUInt32();
-                        if (count > 1)
-                            throw new ModuleLoadException("Multiple memory values are not supported.", preCountOffset);
-
-                        if (count != 0 && memory != null)
-                            throw new ModuleLoadException("Memory already provided via import, multiple memory values are not supported.", preCountOffset);
-
-                        var setFlags = (ResizableLimits.Flags)reader.ReadVarUInt32();
-                        memoryPagesMinimum = reader.ReadVarUInt32();
-                        if ((setFlags & ResizableLimits.Flags.Maximum) != 0)
-                            memoryPagesMaximum = Math.Min(reader.ReadVarUInt32(), uint.MaxValue / Memory.PageSize);
-                        else
-                            memoryPagesMaximum = uint.MaxValue / Memory.PageSize;
-
-                        memory = context.Memory = CreateMemoryField(exportsBuilder);
-
-                        instanceConstructorIL.Emit(OpCodes.Ldarg_0);
-                        Instructions.Int32Constant.Emit(instanceConstructorIL, (int)memoryPagesMinimum);
-                        Instructions.Int32Constant.Emit(instanceConstructorIL, (int)memoryPagesMaximum);
-                        instanceConstructorIL.Emit(OpCodes.Newobj, typeof(uint?).GetTypeInfo().DeclaredConstructors.Where(info =>
-                        {
-                            var parms = info.GetParameters();
-                            return parms.Length == 1 && parms[0].ParameterType == typeof(uint);
-                        }).First());
-
-                        instanceConstructorIL.Emit(OpCodes.Newobj, typeof(UnmanagedMemory).GetTypeInfo().DeclaredConstructors.Where(info =>
-                        {
-                            var parms = info.GetParameters();
-                            return parms.Length == 2 && parms[0].ParameterType == typeof(uint) && parms[1].ParameterType == typeof(uint?);
-                        }).First());
-
-                        instanceConstructorIL.Emit(OpCodes.Stfld, memory);
+                        if (count == 0)
+                            break;
 
                         exportsBuilder.AddInterfaceImplementation(typeof(IDisposable));
 
@@ -452,16 +420,49 @@ public static class Compile
                             );
 
                         var disposeIL = dispose.GetILGenerator();
-                        disposeIL.Emit(OpCodes.Ldarg_0);
-                        disposeIL.Emit(OpCodes.Ldfld, memory);
-                        disposeIL.Emit(OpCodes.Call, typeof(UnmanagedMemory)
-                            .GetTypeInfo()
-                            .DeclaredMethods
-                            .Where(info =>
-                            info.ReturnType == typeof(void)
-                            && info.GetParameters().Length == 0
-                            && info.Name == nameof(UnmanagedMemory.Dispose))
-                            .First());
+
+                        // Memories defined here follow the imported ones in the memory index space.
+                        for (var i = 0; i < count; i++)
+                        {
+                            var setFlags = (ResizableLimits.Flags)reader.ReadVarUInt32();
+                            memoryPagesMinimum = reader.ReadVarUInt32();
+                            if ((setFlags & ResizableLimits.Flags.Maximum) != 0)
+                                memoryPagesMaximum = Math.Min(reader.ReadVarUInt32(), uint.MaxValue / Memory.PageSize);
+                            else
+                                memoryPagesMaximum = uint.MaxValue / Memory.PageSize;
+
+                            var memory = CreateMemoryField(exportsBuilder, context.Memories.Count);
+                            context.Memories.Add(memory);
+
+                            instanceConstructorIL.Emit(OpCodes.Ldarg_0);
+                            Instructions.Int32Constant.Emit(instanceConstructorIL, (int)memoryPagesMinimum);
+                            Instructions.Int32Constant.Emit(instanceConstructorIL, (int)memoryPagesMaximum);
+                            instanceConstructorIL.Emit(OpCodes.Newobj, typeof(uint?).GetTypeInfo().DeclaredConstructors.Where(info =>
+                            {
+                                var parms = info.GetParameters();
+                                return parms.Length == 1 && parms[0].ParameterType == typeof(uint);
+                            }).First());
+
+                            instanceConstructorIL.Emit(OpCodes.Newobj, typeof(UnmanagedMemory).GetTypeInfo().DeclaredConstructors.Where(info =>
+                            {
+                                var parms = info.GetParameters();
+                                return parms.Length == 2 && parms[0].ParameterType == typeof(uint) && parms[1].ParameterType == typeof(uint?);
+                            }).First());
+
+                            instanceConstructorIL.Emit(OpCodes.Stfld, memory);
+
+                            disposeIL.Emit(OpCodes.Ldarg_0);
+                            disposeIL.Emit(OpCodes.Ldfld, memory);
+                            disposeIL.Emit(OpCodes.Call, typeof(UnmanagedMemory)
+                                .GetTypeInfo()
+                                .DeclaredMethods
+                                .Where(info =>
+                                info.ReturnType == typeof(void)
+                                && info.GetParameters().Length == 0
+                                && info.Name == nameof(UnmanagedMemory.Dispose))
+                                .First());
+                        }
+
                         disposeIL.Emit(OpCodes.Ret);
                     }
                     break;
@@ -471,7 +472,7 @@ public static class Compile
                     break;
 
                 case Section.Export:
-                    exportedFunctions = SectionExport(reader, functionTable, exportsBuilder, emptyTypes, memory, globals);
+                    exportedFunctions = SectionExport(reader, functionTable, exportsBuilder, emptyTypes, context.Memories, globals);
                     break;
 
                 case Section.Start:
@@ -495,9 +496,9 @@ public static class Compile
                     break;
 
                 case Section.Data:
-                    if (memory == null)
+                    if (context.Memories.Count == 0)
                         throw new ModuleLoadException("Data section cannot be used unless a memory section is defined.", preSectionOffset);
-                    SectionData(reader, context, memory, instanceConstructorIL, exportsBuilder);
+                    SectionData(reader, context, instanceConstructorIL, exportsBuilder);
                     break;
 
                 default:
@@ -589,9 +590,8 @@ public static class Compile
         Signature[] functionSignatures,
         int importedGlobals,
         GlobalInfo[] globals,
-        FieldBuilder? memory,
         FieldBuilder? functionTable
-    ) SectionImport(Reader reader, CompilationContext context, MethodBuilder? importedMemoryProvider, CompilerConfiguration configuration, Signature[]? signatures, TypeBuilder exportsBuilder, ILGenerator instanceConstructorIL, Type[] emptyTypes, FieldBuilder? memory, FieldBuilder? functionTable)
+    ) SectionImport(Reader reader, CompilationContext context, MethodBuilder? importedMemoryProvider, CompilerConfiguration configuration, Signature[]? signatures, TypeBuilder exportsBuilder, ILGenerator instanceConstructorIL, Type[] emptyTypes, FieldBuilder? functionTable)
     {
         var count = checked((int)reader.ReadVarUInt32());
         var functionImports = new List<MethodInfo>(count);
@@ -737,7 +737,8 @@ public static class Compile
                         ImportException.EmitTryCast(instanceConstructorIL, typedDelegate);
                         instanceConstructorIL.Emit(OpCodes.Stfld, delFieldBuilder);
 
-                        memory = context.Memory = CreateMemoryField(exportsBuilder);
+                        var memory = CreateMemoryField(exportsBuilder, context.Memories.Count);
+                        context.Memories.Add(memory);
                         instanceConstructorIL.Emit(OpCodes.Ldarg_0);
                         instanceConstructorIL.Emit(OpCodes.Ldarg_0);
                         instanceConstructorIL.Emit(OpCodes.Call, importedMemoryProvider);
@@ -852,7 +853,6 @@ public static class Compile
             context.FunctionSignatures,
             globalImports.Count,
             context.Globals,
-            memory,
             functionTable
         );
     }
@@ -963,7 +963,7 @@ public static class Compile
         return globals;
     }
 
-    static KeyValuePair<string, uint>[] SectionExport(Reader reader, FieldBuilder? functionTable, TypeBuilder exportsBuilder, Type[] emptyTypes, FieldBuilder? memory, GlobalInfo[]? globals)
+    static KeyValuePair<string, uint>[] SectionExport(Reader reader, FieldBuilder? functionTable, TypeBuilder exportsBuilder, Type[] emptyTypes, List<FieldBuilder> memories, GlobalInfo[]? globals)
     {
         const MethodAttributes exportedPropertyAttributes = MethodAttributes.Public | MethodAttributes.HideBySig | MethodAttributes.SpecialName | MethodAttributes.Virtual | MethodAttributes.Final;
         var totalExports = reader.ReadVarUInt32();
@@ -1005,9 +1005,9 @@ public static class Compile
                     }
                     break;
                 case ExternalKind.Memory:
-                    if (index != 0)
-                        throw new ModuleLoadException($"Exported memory must be of index 0, found {index}.", preIndexOffset);
-                    if (memory == null)
+                    if (index != 0 && index >= memories.Count)
+                        throw new ModuleLoadException($"Exported memory index of {index} is greater than the number of memories {memories.Count}.", preIndexOffset);
+                    if (memories.Count == 0)
                         throw new CompilerException("Cannot export linear memory when linear memory is not defined.");
 
                     {
@@ -1020,7 +1020,7 @@ public static class Compile
                         memoryGetter.SetCustomAttribute(NativeExportAttribute.Emit(ExternalKind.Memory, name));
                         var getterIL = memoryGetter.GetILGenerator();
                         getterIL.Emit(OpCodes.Ldarg_0);
-                        getterIL.Emit(OpCodes.Ldfld, memory);
+                        getterIL.Emit(OpCodes.Ldfld, memories[(int)index]);
                         getterIL.Emit(OpCodes.Ret);
 
                         exportsBuilder.DefineProperty(name, PropertyAttributes.None, typeof(UnmanagedMemory), emptyTypes)
@@ -1265,7 +1265,7 @@ public static class Compile
         }
     }
 
-    static void SectionData(Reader reader, CompilationContext context, FieldBuilder memory, ILGenerator instanceConstructorIL, TypeBuilder exportsBuilder)
+    static void SectionData(Reader reader, CompilationContext context, ILGenerator instanceConstructorIL, TypeBuilder exportsBuilder)
     {
         var count = reader.ReadVarUInt32();
 
@@ -1281,11 +1281,14 @@ public static class Compile
         for (var i = 0; i < count; i++)
         {
             var startingOffset = reader.Offset;
-            {
-                var index = reader.ReadVarUInt32();
-                if (index != 0)
-                    throw new ModuleLoadException($"Data index must be 0, found {index}.", startingOffset);
-            }
+            var kind = reader.ReadVarUInt32();
+            if (kind is not 0 and not 2)
+                throw new ModuleLoadException($"Data segment kind of {kind} is not supported.", startingOffset);
+
+            var index = kind == 0 ? 0 : reader.ReadVarUInt32(); // NOTE: index implicitly 0 for kind 0.
+            if (index >= context.Memories.Count)
+                throw new ModuleLoadException($"Data memory index of {index} is greater than the number of memories {context.Memories.Count}.", startingOffset);
+            var memory = context.Memories[(int)index];
 
             block.Compile(context); //Prevents "end" instruction of the initializer expression from becoming a return.
             foreach (var instruction in Instruction.ParseInitializerExpression(reader))
@@ -1308,6 +1311,7 @@ public static class Compile
             instanceConstructorIL.Emit(OpCodes.Add_Ovf_Un);
 
             instanceConstructorIL.Emit(OpCodes.Ldarg_0);
+            instanceConstructorIL.Emit(OpCodes.Ldfld, memory);
 
             instanceConstructorIL.Emit(OpCodes.Call, context[HelperMethod.RangeCheck8, Instructions.MemoryImmediateInstruction.CreateRangeCheck]);
             instanceConstructorIL.Emit(OpCodes.Pop);
@@ -1337,8 +1341,8 @@ public static class Compile
         return exportsBuilder.DefineField("☣ FunctionTable", typeof(FunctionTable), FieldAttributes.Private | FieldAttributes.InitOnly);
     }
 
-    static FieldBuilder CreateMemoryField(TypeBuilder exportsBuilder)
+    static FieldBuilder CreateMemoryField(TypeBuilder exportsBuilder, int index)
     {
-        return exportsBuilder.DefineField("☣ Memory", typeof(UnmanagedMemory), PrivateReadonlyField);
+        return exportsBuilder.DefineField(index == 0 ? "☣ Memory" : $"☣ Memory {index}", typeof(UnmanagedMemory), PrivateReadonlyField);
     }
 }

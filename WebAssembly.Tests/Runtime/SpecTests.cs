@@ -21,12 +21,7 @@ public partial class SpecTests
     /// Scenarios that cannot run in the tests generated from the WAST files (currently the SIMD ones), keyed by file name.
     /// The generated test methods look their skips up here because they have no hand-written body to hold them.
     /// </summary>
-    static readonly Dictionary<string, Func<uint, bool>> generatedTestSkips = new()
-    {
-        // Not a SIMD gap: the only module in this file declares two memories and addresses the second one, which
-        // needs the multi-memory proposal; neither the reader nor the compiler implements it.  Remove once they do.
-        { "simd_memory-multi", line => line == 5 },
-    };
+    static readonly Dictionary<string, Func<uint, bool>> generatedTestSkips = [];
 
     static Func<uint, bool>? GetGeneratedTestSkips(string name) => generatedTestSkips.GetValueOrDefault(name);
 
@@ -595,7 +590,6 @@ public partial class SpecTests
                 324, // Missing import for test::table-10-inf.
                 352, // ImportException exception was expected
                 356, // ImportException exception was expected
-                405, // ModuleLoadException exception was expected.
                 417, // Missing import for test::memory-2-inf.
                 418, // Missing import for test::memory-2-inf.
                 419, // Missing import for test::memory-2-inf.
