@@ -22,7 +22,8 @@ public abstract class Vec128Lane: SimdInstruction
     internal sealed override void WriteTo(Writer writer)
     {
         base.WriteTo(writer);
-        writer.WriteVar((byte)this.LaneIndex);
+        // The lane index is a single raw byte, mirroring how it is read; a LEB128 write would use two bytes for 128+.
+        writer.Write((byte)this.LaneIndex);
     }
 
     /// <inheritdoc/>

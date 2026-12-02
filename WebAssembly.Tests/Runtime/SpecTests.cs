@@ -18,6 +18,19 @@ public partial class SpecTests
     static readonly bool IsNet5OrHigher = Environment.Version.Major >= 5;
 
     /// <summary>
+    /// Scenarios that cannot run in the tests generated from the WAST files (currently the SIMD ones), keyed by file name.
+    /// The generated test methods look their skips up here because they have no hand-written body to hold them.
+    /// </summary>
+    static readonly Dictionary<string, Func<uint, bool>> generatedTestSkips = new()
+    {
+        // Not a SIMD gap: the only module in this file declares two memories and addresses the second one, which
+        // needs the multi-memory proposal; neither the reader nor the compiler implements it.  Remove once they do.
+        { "simd_memory-multi", line => line == 5 },
+    };
+
+    static Func<uint, bool>? GetGeneratedTestSkips(string name) => generatedTestSkips.GetValueOrDefault(name);
+
+    /// <summary>
     /// Runs the address tests.
     /// </summary>
     [TestMethod]
@@ -396,6 +409,10 @@ public partial class SpecTests
             skips.Add(2349);
             skips.Add(2355);
             skips.Add(2361);
+
+            // Found starting in .NET 11: the JIT folds "x * -1.0" into a negation, which leaves a signaling NaN unquieted.
+            skips.Add(2352);
+            skips.Add(2358);
         }
 
         SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "float_exprs"), "float_exprs.json", skips.Contains);
@@ -643,7 +660,7 @@ public partial class SpecTests
     {
         var skips = new HashSet<uint>
             {
-                48, // setter cannot have a return type.
+                48, // Registering Mg works now, but line 87 then needs global mutability checks on import (it only passes while Mg is missing).
                 50, //  Missing import for Mg::glob.
                 68, 69, 71, 72, 75, 77, 81, 83, // The given key '$Ng' was not present in the dictionary.
                 154, // Missing import for Mt::tab.

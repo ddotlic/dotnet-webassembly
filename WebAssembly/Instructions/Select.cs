@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Linq;
 using System.Reflection.Emit;
+using System.Runtime.Intrinsics;
 using WebAssembly.Runtime;
 using WebAssembly.Runtime.Compilation;
 
@@ -50,6 +51,7 @@ public class Select : SimpleInstruction
             WebAssemblyValueType.Int64 => HelperMethod.SelectInt64,
             WebAssemblyValueType.Float32 => HelperMethod.SelectFloat32,
             WebAssemblyValueType.Float64 => HelperMethod.SelectFloat64,
+            WebAssemblyValueType.Vector128 => HelperMethod.SelectVector128,
             _ => throw new InvalidOperationException(),// Shouldn't be possible.
         };
         context.Emit(OpCodes.Call, context[helper, CreateSelectHelper]);
@@ -96,6 +98,16 @@ public class Select : SimpleInstruction
           [
                                 typeof(double),
                                 typeof(double),
+                                typeof(int),
+          ]
+          ),
+            HelperMethod.SelectVector128 => context.CheckedExportsBuilder.DefineMethod(
+          "☣ Select Vector128",
+          CompilationContext.HelperMethodAttributes,
+          typeof(Vector128<uint>),
+          [
+                                typeof(Vector128<uint>),
+                                typeof(Vector128<uint>),
                                 typeof(int),
           ]
           ),

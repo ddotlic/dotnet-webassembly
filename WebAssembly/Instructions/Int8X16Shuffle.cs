@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using System.Reflection.Emit;
 using System.Runtime.Intrinsics;
 using WebAssembly.Runtime;
@@ -9,7 +11,7 @@ namespace WebAssembly.Instructions;
 /// <summary>
 /// Shuffle the elements of two vectors according to the control bytes.
 /// </summary>
-public class Int8X16Shuffle : SimdInstruction
+public class Int8X16Shuffle : SimdInstruction, IEquatable<Int8X16Shuffle>
 {
     /// <summary>
     /// The control bytes.
@@ -35,9 +37,38 @@ public class Int8X16Shuffle : SimdInstruction
     internal sealed override void WriteTo(Writer writer)
     {
         base.WriteTo(writer);
+        // Each control value is a single raw byte, mirroring how it is read.
         for (var i = 0; i < 16; i++)
-            writer.WriteVar(Control[i]);
+            writer.Write(Control[i]);
     }
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => this.Equals(obj as Int8X16Shuffle);
+
+    /// <summary>
+    /// Determines whether this instruction is identical to another.
+    /// </summary>
+    /// <param name="other">The instruction to compare against.</param>
+    /// <returns>True if they have the same type and value, otherwise false.</returns>
+    public override bool Equals(Instruction? other) => this.Equals(other as Int8X16Shuffle);
+
+    /// <summary>
+    /// Determines whether this instruction is identical to another.
+    /// </summary>
+    /// <param name="other">The instruction to compare against.</param>
+    /// <returns>True if they have the same type and value, otherwise false.</returns>
+    public bool Equals(Int8X16Shuffle? other) =>
+        other is not null
+        && other.Control.AsSpan().SequenceEqual(this.Control);
+
+    /// <summary>
+    /// Returns a simple hash code based on the value of the instruction.
+    /// </summary>
+    /// <returns>The hash code.</returns>
+    public override int GetHashCode() => HashCode.Combine(
+        base.GetHashCode(),
+        HashCode.Combine(this.Control.Select(control => (int)control))
+        );
 
     // The following code is an IL version of this C#, except for ReadOnlySpan usage, control (local c) is read from stream:
     // static Vector128<byte> WasmShuffle(Vector128<byte> a, Vector128<byte> b, ReadOnlySpan<byte> ctrl16) {

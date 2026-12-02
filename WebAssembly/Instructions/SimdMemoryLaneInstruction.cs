@@ -29,7 +29,7 @@ public abstract class SimdMemoryLaneInstruction : SimdInstruction, IEquatable<Si
 
     private protected SimdMemoryLaneInstruction(Reader reader)
     {
-        Flags = (Options)reader.ReadVarUInt32();
+        Flags = SimdMemoryImmediateInstruction.ReadFlags(reader);
         Offset = reader.ReadVarUInt32();
         LaneIndex = reader.ReadByte();
     }

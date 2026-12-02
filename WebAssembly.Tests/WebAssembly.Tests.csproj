@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <LangVersion>latest</LangVersion>
         <RootNamespace>WebAssembly</RootNamespace>
         <Nullable>enable</Nullable>
@@ -64,6 +64,14 @@
 
         <Exec Command="wasm-tools json-from-wast --output %(RootDir)%(Directory)%(Filename).json --wasm-dir %(RootDir)%(Directory) --pretty %(FullPath)"
               Condition="'@(MissingJsonFiles)' != ''" EchoOff="true"/>
+
+        <!-- Files generated just now did not exist when the project was evaluated, so the item updates at the end of
+             this file never saw them. Add them here; otherwise the first build after a clean checkout does not copy
+             them to the output directory and every generated test fails until the project is built a second time. -->
+        <ItemGroup Condition="'@(MissingJsonFiles)' != ''">
+            <GeneratedSpecTestData Include="Runtime\SpecTestData\**\*.json;Runtime\SpecTestData\**\*.wasm" Exclude="@(None)"/>
+            <None Include="@(GeneratedSpecTestData)" CopyToOutputDirectory="PreserveNewest"/>
+        </ItemGroup>
     </Target>
 
     <ItemGroup>

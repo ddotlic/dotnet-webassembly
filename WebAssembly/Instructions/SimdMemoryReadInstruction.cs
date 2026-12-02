@@ -7,7 +7,7 @@ namespace WebAssembly.Instructions;
 /// </summary>
 public abstract class SimdMemoryReadInstruction : SimdMemoryImmediateInstruction
 {
-       
+
     private protected SimdMemoryReadInstruction()
         : base()
     {
@@ -19,19 +19,33 @@ public abstract class SimdMemoryReadInstruction : SimdMemoryImmediateInstruction
     }
 
     private protected virtual System.Reflection.Emit.OpCode[] LoadOpCodes => [];
-    
+
+    /// <summary>
+    /// Emits the code that turns what the load left on the stack (a pointer, or a scalar when <see cref="LoadOpCodes"/> is used) into the resulting vector.
+    /// </summary>
+    private protected virtual void EmitVectorCreation(CompilationContext context) =>
+        context.Emit(OpCodes.Call, this.SimdOpCode.ToMethodInfo());
+
     internal sealed override void Compile(CompilationContext context)
     {
-        MemoryImmediateInstruction.EmitMemoryAccessProlog(context, OpCode, Offset, Flags, Size);
+        ValidateAlignment();
 
-        foreach (var opCode in LoadOpCodes)
+        // The "unaligned." prefix is only valid immediately before an indirect load, so it cannot be left to the prolog:
+        // a whole-vector load is a call (which reads unaligned memory anyway), and prefixing a call is an invalid program.
+        MemoryImmediateInstruction.EmitMemoryAccessProlog(context, OpCode, Offset, Flags, Size, emitAlignment: false);
+
+        var loadOpCodes = LoadOpCodes;
+        if (loadOpCodes.Length != 0)
         {
-            context.Emit(opCode);
+            MemoryImmediateInstruction.EmitAlignment(context, Flags);
+            foreach (var opCode in loadOpCodes)
+            {
+                context.Emit(opCode);
+            }
         }
-        
-        context.Emit(OpCodes.Call, this.SimdOpCode.ToMethodInfo()); 
+
+        EmitVectorCreation(context);
 
         context.Stack.Push(WebAssemblyValueType.Vector128);
     }
 }
-

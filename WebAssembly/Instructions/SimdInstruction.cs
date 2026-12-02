@@ -23,7 +23,8 @@ public abstract class SimdInstruction : Instruction
     internal override void WriteTo(Writer writer)
     {
         writer.Write((byte)this.OpCode);
-        writer.Write((byte)this.SimdOpCode);
+        // The SIMD opcode is a LEB128 u32, not a raw byte: values of 0x80 and above need two bytes.
+        writer.WriteVar((uint)this.SimdOpCode);
     }
 
     /// <summary>

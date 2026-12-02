@@ -1,8 +1,8 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <!-- Due to the SIMD support, .NET 9.0 is required (8.0 has bugs); use 10.0 since it is LTS -->
-        <TargetFramework>net10.0</TargetFramework>
+        <!-- SIMD support needs the Vector128 semantics of .NET 9.0+ (8.0 has bugs) and the saturating APIs added later; target the current release -->
+        <TargetFramework>net11.0</TargetFramework>
         <Title>WebAssembly for .NET</Title>
         <AssemblyTitle>WebAssembly for .NET</AssemblyTitle>
         <Authors>Ryan Lamansky</Authors>

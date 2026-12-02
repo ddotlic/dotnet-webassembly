@@ -20,6 +20,8 @@ public abstract class SimdMemoryWriteInstruction : SimdMemoryImmediateInstructio
 
     internal sealed override void Compile(CompilationContext context)
     {
+        ValidateAlignment();
+
         // Stack on entry: [address:i32, value:v128]
 
         // Save the v128 value first
@@ -29,8 +31,10 @@ public abstract class SimdMemoryWriteInstruction : SimdMemoryImmediateInstructio
         context.PopStackNoReturn(this.OpCode, WebAssemblyValueType.Vector128);
 
         // Stack is now: [address:i32]
-        // Handle the memory address: address calculation, range check, and pointer to memory
-        MemoryImmediateInstruction.EmitMemoryAccessProlog(context, OpCode, Offset, Flags, Size);
+        // Handle the memory address: address calculation, range check, and pointer to memory.
+        // No "unaligned." prefix: it is only valid immediately before an indirect store, and the store below is a call
+        // to Vector128.Store, which writes unaligned memory regardless.
+        MemoryImmediateInstruction.EmitMemoryAccessProlog(context, OpCode, Offset, Flags, Size, emitAlignment: false);
 
         // Stack is now: [memory_pointer]
         // We need to swap so the vector is first, then pointer

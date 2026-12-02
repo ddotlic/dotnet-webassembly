@@ -9,9 +9,10 @@ jobs:
     - name: Setup .NET
       uses: actions/setup-dotnet@v4
       with:
-        dotnet-version: |
-            8.0.x
-            9.0.x
+        dotnet-version: 11.0.x
+    # The SIMD specification tests are converted from WAST to JSON while building the test project, which needs wasm-tools.
+    - name: Setup wasm-tools
+      uses: bytecodealliance/actions/wasm-tools/setup@v1
     - name: Restore Dependencies
       run: dotnet restore
     # Debug and Release might be different due to conditional compilation, so validate both.

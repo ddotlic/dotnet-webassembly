@@ -55,6 +55,24 @@ public abstract class Instruction : IEquatable<Instruction>
     public override string ToString() => OpCode.ToNativeName();
 
     /// <summary>
+    ///     Reads the opcode that follows a <see cref="OpCode.SimdOperationPrefix" />.
+    /// </summary>
+    /// <param name="reader">The source of binary data.</param>
+    /// <param name="offset">The position of the opcode, for error reporting.</param>
+    /// <returns>The opcode.</returns>
+    /// <exception cref="ModuleLoadException">The value is outside the range used by SIMD instructions.</exception>
+    private static SimdOpCode ReadSimdOpCode(Reader reader, long offset)
+    {
+        // The specification encodes this as a LEB128 u32 rather than a single byte, so every opcode of 0x80 or more
+        // occupies two bytes (0x80 is "0x80 0x01"); reading one byte leaves a stray 0x01 behind, which parses as a "nop".
+        var raw = reader.ReadVarUInt32();
+        if (raw > byte.MaxValue)
+            throw new ModuleLoadException($"Don't know how to parse SIMD opcode \"{raw}\".", offset);
+
+        return (SimdOpCode)raw;
+    }
+
+    /// <summary>
     ///     Parses an instruction stream restricted to the opcodes available for an initializer expression.
     /// </summary>
     /// <param name="reader">The source of binary data.</param>
@@ -84,7 +102,7 @@ public abstract class Instruction : IEquatable<Instruction>
                 case OpCode.Float64Constant: yield return new Float64Constant(reader); break;
                 case OpCode.SimdOperationPrefix:
                     var simdOpCodeOffset = reader.Offset;
-                    var simdOpCode = (SimdOpCode)reader.ReadByte();
+                    var simdOpCode = ReadSimdOpCode(reader, simdOpCodeOffset);
                     switch (simdOpCode)
                     {
                         default: throw new ModuleLoadException($"Unexpected in initializer expression: SIMD opcode \"{simdOpCode}\".", simdOpCodeOffset);
@@ -337,11 +355,17 @@ public abstract class Instruction : IEquatable<Instruction>
                     break;
                 case OpCode.SimdOperationPrefix:
                     var simdOpCodeOffset = reader.Offset;
-                    var simdOpCode = (SimdOpCode)reader.ReadByte();
+                    var simdOpCode = ReadSimdOpCode(reader, simdOpCodeOffset);
                     switch (simdOpCode)
                     {
                         default: throw new ModuleLoadException($"Don't know how to parse SIMD opcode \"{simdOpCode}\".", simdOpCodeOffset);
                         case SimdOpCode.Vec128Load: yield return new Vec128Load(reader); break;
+                        case SimdOpCode.Vec128Load8X8Signed: yield return new Vec128Load8X8Signed(reader); break;
+                        case SimdOpCode.Vec128Load8X8Unsigned: yield return new Vec128Load8X8Unsigned(reader); break;
+                        case SimdOpCode.Vec128Load16X4Signed: yield return new Vec128Load16X4Signed(reader); break;
+                        case SimdOpCode.Vec128Load16X4Unsigned: yield return new Vec128Load16X4Unsigned(reader); break;
+                        case SimdOpCode.Vec128Load32X2Signed: yield return new Vec128Load32X2Signed(reader); break;
+                        case SimdOpCode.Vec128Load32X2Unsigned: yield return new Vec128Load32X2Unsigned(reader); break;
                         case SimdOpCode.Vec128Load8Splat: yield return new Vec128Load8Splat(reader); break;
                         case SimdOpCode.Vec128Load16Splat: yield return new Vec128Load16Splat(reader); break;
                         case SimdOpCode.Vec128Load32Splat: yield return new Vec128Load32Splat(reader); break;
@@ -385,6 +409,8 @@ public abstract class Instruction : IEquatable<Instruction>
                         case SimdOpCode.Int8X16GreaterThanOrEqualUnsigned: yield return new Int8X16GreaterThanOrEqualUnsigned(); break;
                         case SimdOpCode.Int8X16AllTrue: yield return new Int8X16AllTrue(); break;
                         case SimdOpCode.Int8X16BitMask: yield return new Int8X16BitMask(); break;
+                        case SimdOpCode.Int8X16NarrowI16X8Signed: yield return new Int8X16NarrowI16X8Signed(); break;
+                        case SimdOpCode.Int8X16NarrowI16X8Unsigned: yield return new Int8X16NarrowI16X8Unsigned(); break;
                         case SimdOpCode.Int8X16ShiftLeft: yield return new Int8X16ShiftLeft(); break;
                         case SimdOpCode.Int8X16ShiftArithRight: yield return new Int8X16ShiftArithRight(); break;
                         case SimdOpCode.Int8X16ShiftLogicRight: yield return new Int8X16ShiftLogicRight(); break;
@@ -414,6 +440,8 @@ public abstract class Instruction : IEquatable<Instruction>
                         case SimdOpCode.Int16X8GreaterThanOrEqualUnsigned: yield return new Int16X8GreaterThanOrEqualUnsigned(); break;
                         case SimdOpCode.Int16X8AllTrue: yield return new Int16X8AllTrue(); break;
                         case SimdOpCode.Int16X8BitMask: yield return new Int16X8BitMask(); break;
+                        case SimdOpCode.Int16X8NarrowI32X4Signed: yield return new Int16X8NarrowI32X4Signed(); break;
+                        case SimdOpCode.Int16X8NarrowI32X4Unsigned: yield return new Int16X8NarrowI32X4Unsigned(); break;
                         case SimdOpCode.Int16X8ShiftLeft: yield return new Int16X8ShiftLeft(); break;
                         case SimdOpCode.Int16X8ShiftArithRight: yield return new Int16X8ShiftArithRight(); break;
                         case SimdOpCode.Int16X8ShiftLogicRight: yield return new Int16X8ShiftLogicRight(); break;
@@ -515,6 +543,10 @@ public abstract class Instruction : IEquatable<Instruction>
                         case SimdOpCode.Float32X4Nearest: yield return new Float32X4Nearest(); break;
                         case SimdOpCode.Float32X4ConvertI32X4Signed: yield return new Float32X4ConvertI32X4Signed(); break;
                         case SimdOpCode.Float32X4ConvertI32X4Unsigned: yield return new Float32X4ConvertI32X4Unsigned(); break;
+                        case SimdOpCode.Float64X2ConvertLowI32X4Signed: yield return new Float64X2ConvertLowI32X4Signed(); break;
+                        case SimdOpCode.Float64X2ConvertLowI32X4Unsigned: yield return new Float64X2ConvertLowI32X4Unsigned(); break;
+                        case SimdOpCode.Float32X4DemoteF64X2Zero: yield return new Float32X4DemoteF64X2Zero(); break;
+                        case SimdOpCode.Float64X2PromoteLowF32X4: yield return new Float64X2PromoteLowF32X4(); break;
                         case SimdOpCode.Int32X4TruncSatF32X4Signed: yield return new Int32X4TruncSatF32X4Signed(); break;
                         case SimdOpCode.Int32X4TruncSatF32X4Unsigned: yield return new Int32X4TruncSatF32X4Unsigned(); break;
                         case SimdOpCode.Int32X4TruncSatF64X2SignedZero: yield return new Int32X4TruncSatF64X2SignedZero(); break;

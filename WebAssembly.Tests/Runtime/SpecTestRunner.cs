@@ -166,30 +166,41 @@ static class SpecTestRunner
                                 case Vector128Value v128Value:
                                     {
                                         static bool IsStringNaN(string v) => v == "nan:arithmetic" || v == "nan:canonical";
+
+                                        // A canonical NaN has only the most significant fraction bit set (the sign is free);
+                                        // an arithmetic NaN has that bit set and anything in the rest of the fraction.
+                                        static bool IsExpectedNaN(string kind, ulong bits, ulong quietBit, ulong signBit) =>
+                                            kind == "nan:canonical"
+                                                ? (bits & ~signBit) == quietBit
+                                                : (bits & quietBit) == quietBit;
                                         
                                         if (v128Value.value.Any(IsStringNaN) && result != null)
                                         {
                                             if (v128Value.lane_type == LaneValueType.f32)
                                             {
                                                 var actualI32X4 = (Vector128<uint>)result;
-                                                var expectedF32X4 = v128Value.ActualValue.AsSingle();
                                                 var expectedI32X4 = v128Value.ActualValue;
                                                 for(var i = 0; i < Vector128<uint>.Count; i++)
                                                 {
-                                                    if(IsStringNaN(v128Value.value[i])) Assert.IsTrue(float.IsNaN(expectedF32X4[i]));
-                                                    else Assert.AreEqual(expectedI32X4[i], actualI32X4[i]);
+                                                    var kind = v128Value.value[i];
+                                                    if (IsStringNaN(kind))
+                                                        Assert.IsTrue(IsExpectedNaN(kind, actualI32X4[i], 0x7fc00000, 0x80000000), $"{command.line}: f32 lane {i} expected {kind}, got 0x{actualI32X4[i]:x8}");
+                                                    else
+                                                        Assert.AreEqual(expectedI32X4[i], actualI32X4[i], $"{command.line}: f32 lane {i}");
                                                 }
                                                 continue;
                                             }
                                             else if (v128Value.lane_type == LaneValueType.f64)
                                             {
                                                 var actualI64X2 = ((Vector128<uint>)result).AsUInt64();
-                                                var expectedF64X2 = v128Value.ActualValue.AsDouble();
                                                 var expectedI64X2 = v128Value.ActualValue.AsUInt64();
                                                 for(var i = 0; i < Vector128<ulong>.Count; i++)
                                                 {
-                                                    if(IsStringNaN(v128Value.value[i])) Assert.IsTrue(double.IsNaN(expectedF64X2[i]));
-                                                    else Assert.AreEqual(expectedI64X2[i], actualI64X2[i]);
+                                                    var kind = v128Value.value[i];
+                                                    if (IsStringNaN(kind))
+                                                        Assert.IsTrue(IsExpectedNaN(kind, actualI64X2[i], 0x7ff8000000000000, 0x8000000000000000), $"{command.line}: f64 lane {i} expected {kind}, got 0x{actualI64X2[i]:x16}");
+                                                    else
+                                                        Assert.AreEqual(expectedI64X2[i], actualI64X2[i], $"{command.line}: f64 lane {i}");
                                                 }
                                                 continue;
                                             }
@@ -229,6 +240,10 @@ static class SpecTestRunner
                             default:
                                 throw new AssertFailedException($"{assert.expected[0].type} doesn't support NaN checks.");
                         }
+                    case AssertInvalid assert when assert.module_type == "text":
+                        // The module only exists as text (a "module quote" that has no binary encoding, such as a
+                        // memory offset too large for the binary format), and there is no WAT parser to reject it with.
+                        continue;
                     case AssertInvalid assert:
                         trapExpected = () =>
                         {

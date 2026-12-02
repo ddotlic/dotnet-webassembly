@@ -31,7 +31,7 @@ public class UnitTestMethodGenerator : IIncrementalGenerator
                                      [TestMethod]
                                      public void SpecTest_{{fileName.Replace('-','_')}}()
                                      {
-                                         SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "{{fileName}}"), "{{fileName}}.json");
+                                         SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "{{fileName}}"), "{{fileName}}.json", GetGeneratedTestSkips("{{fileName}}"));
                                      }
                                  """;
                     return method;

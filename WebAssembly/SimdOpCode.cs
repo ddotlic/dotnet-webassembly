@@ -19,6 +19,48 @@ public enum SimdOpCode : byte
     Vec128Load = 0x00,
 
     /// <summary>
+    ///     Load eight 8-bit integers from memory and sign-extend each one to a 16-bit lane.
+    /// </summary>
+    [OpCodeCharacteristics("v128.load8x8_s")]
+    [SimdInstructionGenerate<Vec128LoadExtend>(includeReaderConstructor: true)]
+    Vec128Load8X8Signed = 0x01,
+
+    /// <summary>
+    ///     Load eight 8-bit integers from memory and zero-extend each one to a 16-bit lane.
+    /// </summary>
+    [OpCodeCharacteristics("v128.load8x8_u")]
+    [SimdInstructionGenerate<Vec128LoadExtend>(includeReaderConstructor: true)]
+    Vec128Load8X8Unsigned = 0x02,
+
+    /// <summary>
+    ///     Load four 16-bit integers from memory and sign-extend each one to a 32-bit lane.
+    /// </summary>
+    [OpCodeCharacteristics("v128.load16x4_s")]
+    [SimdInstructionGenerate<Vec128LoadExtend>(includeReaderConstructor: true)]
+    Vec128Load16X4Signed = 0x03,
+
+    /// <summary>
+    ///     Load four 16-bit integers from memory and zero-extend each one to a 32-bit lane.
+    /// </summary>
+    [OpCodeCharacteristics("v128.load16x4_u")]
+    [SimdInstructionGenerate<Vec128LoadExtend>(includeReaderConstructor: true)]
+    Vec128Load16X4Unsigned = 0x04,
+
+    /// <summary>
+    ///     Load two 32-bit integers from memory and sign-extend each one to a 64-bit lane.
+    /// </summary>
+    [OpCodeCharacteristics("v128.load32x2_s")]
+    [SimdInstructionGenerate<Vec128LoadExtend>(includeReaderConstructor: true)]
+    Vec128Load32X2Signed = 0x05,
+
+    /// <summary>
+    ///     Load two 32-bit integers from memory and zero-extend each one to a 64-bit lane.
+    /// </summary>
+    [OpCodeCharacteristics("v128.load32x2_u")]
+    [SimdInstructionGenerate<Vec128LoadExtend>(includeReaderConstructor: true)]
+    Vec128Load32X2Unsigned = 0x06,
+
+    /// <summary>
     ///     Load an 8-bit scalar from memory and splat across lanes.
     /// </summary>
     [OpCodeCharacteristics("v128.load8_splat")]
@@ -219,6 +261,21 @@ public enum SimdOpCode : byte
     Vec128Load64Zero = 0x5d,
 
     /// <summary>
+    ///     Demote the two 64-bit floats to 32-bit floats in the low lanes, zeroing the two high lanes.
+    /// </summary>
+    [OpCodeCharacteristics("f32x4.demote_f64x2_zero")]
+    [SimdInstructionGenerate<Vec128DemoteZero>]
+    [SimdOpTraits(hasMethodInfo: false)]
+    Float32X4DemoteF64X2Zero = 0x5e,
+
+    /// <summary>
+    ///     Promote the two low 32-bit floats to 64-bit floats.
+    /// </summary>
+    [OpCodeCharacteristics("f64x2.promote_low_f32x4")]
+    [SimdInstructionGenerate<SimdValueOneToOneCallInstruction>]
+    Float64X2PromoteLowF32X4 = 0x5f,
+
+    /// <summary>
     ///     Load a single 8-bit value from memory into a lane of a v128 vector.
     /// </summary>
     [OpCodeCharacteristics("v128.load8_lane")]
@@ -381,6 +438,22 @@ public enum SimdOpCode : byte
     Int8X16BitMask = 0x64,
 
     /// <summary>
+    ///     Narrow the signed 16-bit lanes of two vectors into 8-bit lanes using signed saturation.
+    /// </summary>
+    [OpCodeCharacteristics("i8x16.narrow_i16x8_s")]
+    [SimdInstructionGenerate<Vec128Narrow>]
+    [SimdOpTraits(hasMethodInfo: false)]
+    Int8X16NarrowI16X8Signed = 0x65,
+
+    /// <summary>
+    ///     Narrow the signed 16-bit lanes of two vectors into 8-bit lanes using unsigned saturation.
+    /// </summary>
+    [OpCodeCharacteristics("i8x16.narrow_i16x8_u")]
+    [SimdInstructionGenerate<Vec128Narrow>]
+    [SimdOpTraits(hasMethodInfo: false)]
+    Int8X16NarrowI16X8Unsigned = 0x66,
+
+    /// <summary>
     ///     Shift the bits in each of the 16 8-bit int lanes left by the same amout.
     /// </summary>
     [OpCodeCharacteristics("i8x16.shl")]
@@ -418,33 +491,29 @@ public enum SimdOpCode : byte
     /// <summary>
     ///     SIMD add 16 8-bit integers with saturation (signed).
     /// </summary>
-    [OpCodeCharacteristics("i8x16.add_saturate_s")]
-    [SimdInstructionGenerate<Vec128AddSaturate>]
-    [SimdOpTraits(hasMethodInfo: false)]
+    [OpCodeCharacteristics("i8x16.add_sat_s")]
+    [SimdInstructionGenerate<SimdValueTwoToOneCallInstruction>]
     Int8X16AddSaturateSigned = 0x6f,
 
     /// <summary>
     ///     SIMD add 16 8-bit integers with saturation (unsigned).
     /// </summary>
-    [OpCodeCharacteristics("i8x16.add_saturate_u")]
-    [SimdInstructionGenerate<Vec128AddSaturate>]
-    [SimdOpTraits(hasMethodInfo: false)]
+    [OpCodeCharacteristics("i8x16.add_sat_u")]
+    [SimdInstructionGenerate<SimdValueTwoToOneCallInstruction>]
     Int8X16AddSaturateUnsigned = 0x70,
 
     /// <summary>
     ///     SIMD subtract 16 8-bit integers with saturation (signed).
     /// </summary>
-    [OpCodeCharacteristics("i8x16.sub_saturate_s")]
-    [SimdInstructionGenerate<Vec128SubSaturate>]
-    [SimdOpTraits(hasMethodInfo: false)]
+    [OpCodeCharacteristics("i8x16.sub_sat_s")]
+    [SimdInstructionGenerate<SimdValueTwoToOneCallInstruction>]
     Int8X16SubSaturateSigned = 0x72,
 
     /// <summary>
     ///     SIMD subtract 16 8-bit integers with saturation (unsigned).
     /// </summary>
-    [OpCodeCharacteristics("i8x16.sub_saturate_u")]
-    [SimdInstructionGenerate<Vec128SubSaturate>]
-    [SimdOpTraits(hasMethodInfo: false)]
+    [OpCodeCharacteristics("i8x16.sub_sat_u")]
+    [SimdInstructionGenerate<SimdValueTwoToOneCallInstruction>]
     Int8X16SubSaturateUnsigned = 0x73,
 
     /// <summary>
@@ -605,6 +674,22 @@ public enum SimdOpCode : byte
     Int16X8BitMask = 0x84,
 
     /// <summary>
+    ///     Narrow the signed 32-bit lanes of two vectors into 16-bit lanes using signed saturation.
+    /// </summary>
+    [OpCodeCharacteristics("i16x8.narrow_i32x4_s")]
+    [SimdInstructionGenerate<Vec128Narrow>]
+    [SimdOpTraits(hasMethodInfo: false)]
+    Int16X8NarrowI32X4Signed = 0x85,
+
+    /// <summary>
+    ///     Narrow the signed 32-bit lanes of two vectors into 16-bit lanes using unsigned saturation.
+    /// </summary>
+    [OpCodeCharacteristics("i16x8.narrow_i32x4_u")]
+    [SimdInstructionGenerate<Vec128Narrow>]
+    [SimdOpTraits(hasMethodInfo: false)]
+    Int16X8NarrowI32X4Unsigned = 0x86,
+
+    /// <summary>
     ///     Shift the bits in each of the 8 16-bit int lanes left by the same amout.
     /// </summary>
     [OpCodeCharacteristics("i16x8.shl")]
@@ -649,33 +734,29 @@ public enum SimdOpCode : byte
     /// <summary>
     ///     SIMD add 8 16-bit integers with saturation (signed).
     /// </summary>
-    [OpCodeCharacteristics("i16x8.add_saturate_s")]
-    [SimdInstructionGenerate<Vec128AddSaturate>]
-    [SimdOpTraits(hasMethodInfo: false)]
+    [OpCodeCharacteristics("i16x8.add_sat_s")]
+    [SimdInstructionGenerate<SimdValueTwoToOneCallInstruction>]
     Int16X8AddSaturateSigned = 0x8f,
 
     /// <summary>
     ///     SIMD add 8 16-bit integers with saturation (unsigned).
     /// </summary>
-    [OpCodeCharacteristics("i16x8.add_saturate_u")]
-    [SimdInstructionGenerate<Vec128AddSaturate>]
-    [SimdOpTraits(hasMethodInfo: false)]
+    [OpCodeCharacteristics("i16x8.add_sat_u")]
+    [SimdInstructionGenerate<SimdValueTwoToOneCallInstruction>]
     Int16X8AddSaturateUnsigned = 0x90,
 
     /// <summary>
     ///     SIMD subtract 8 16-bit integers with saturation (signed).
     /// </summary>
-    [OpCodeCharacteristics("i16x8.sub_saturate_s")]
-    [SimdInstructionGenerate<Vec128SubSaturate>]
-    [SimdOpTraits(hasMethodInfo: false)]
+    [OpCodeCharacteristics("i16x8.sub_sat_s")]
+    [SimdInstructionGenerate<SimdValueTwoToOneCallInstruction>]
     Int16X8SubSaturateSigned = 0x92,
 
     /// <summary>
     ///     SIMD subtract 8 16-bit integers with saturation (unsigned).
     /// </summary>
-    [OpCodeCharacteristics("i16x8.sub_saturate_u")]
-    [SimdInstructionGenerate<Vec128SubSaturate>]
-    [SimdOpTraits(hasMethodInfo: false)]
+    [OpCodeCharacteristics("i16x8.sub_sat_u")]
+    [SimdInstructionGenerate<SimdValueTwoToOneCallInstruction>]
     Int16X8SubSaturateUnsigned = 0x93,
 
     /// <summary>
@@ -1369,6 +1450,22 @@ public enum SimdOpCode : byte
     Int32X4TruncSatF64X2UnsignedZero = 0xfd,
 
     /// <summary>
+    ///     Convert the two low signed 32-bit integer lanes to 64-bit floats.
+    /// </summary>
+    [OpCodeCharacteristics("f64x2.convert_low_i32x4_s")]
+    [SimdInstructionGenerate<Vec128ConvertLow>]
+    [SimdOpTraits(hasMethodInfo: false)]
+    Float64X2ConvertLowI32X4Signed = 0xfe,
+
+    /// <summary>
+    ///     Convert the two low unsigned 32-bit integer lanes to 64-bit floats.
+    /// </summary>
+    [OpCodeCharacteristics("f64x2.convert_low_i32x4_u")]
+    [SimdInstructionGenerate<Vec128ConvertLow>]
+    [SimdOpTraits(hasMethodInfo: false)]
+    Float64X2ConvertLowI32X4Unsigned = 0xff,
+
+    /// <summary>
     ///     Extended multiply: widen lower i8x16 lanes (signed) then multiply to i16x8.
     /// </summary>
     [OpCodeCharacteristics("i16x8.extmul_low_i8x16_s")]
@@ -1658,6 +1755,10 @@ internal static class SimdOpCodeExtensions
         { "ge_u", ("GreaterThanOrEqual", 2, true) },
         { "add", ("Add", 2, true) },
         { "sub", ("Subtract", 2, true) },
+        { "add_sat_s", ("AddSaturate", 2, true) },
+        { "add_sat_u", ("AddSaturate", 2, true) },
+        { "sub_sat_s", ("SubtractSaturate", 2, true) },
+        { "sub_sat_u", ("SubtractSaturate", 2, true) },
         { "mul", ("Multiply", 2, true) },
         { "sqrt", ("Sqrt", 1, true) },
         { "abs", ("Abs", 1, true) },
@@ -1706,6 +1807,13 @@ internal static class SimdOpCodeExtensions
         { "extend_high_i32x4_u", ("WidenUpper", 1, true) },
         { "trunc_sat_f32x4_s", ("ConvertToInt32", 1, true) },
         { "trunc_sat_f32x4_u", ("ConvertToUInt32", 1, true) },
+        { "load8x8_s", ("WidenLower", 1, true) },
+        { "load8x8_u", ("WidenLower", 1, true) },
+        { "load16x4_s", ("WidenLower", 1, true) },
+        { "load16x4_u", ("WidenLower", 1, true) },
+        { "load32x2_s", ("WidenLower", 1, true) },
+        { "load32x2_u", ("WidenLower", 1, true) },
+        { "promote_low_f32x4", ("WidenLower", 1, true) },
     };
 
     private static readonly Dictionary<string, Type> laneTypeToType = new()
@@ -1764,11 +1872,15 @@ internal static class SimdOpCodeExtensions
                     && pars[1].ParameterType == typeof(int),
                 "GetElement" or "WithElement" => true,
                 "Ceiling" or "Floor" or "Truncate" or "Round" or "WidenLower" or "WidenUpper" => pars[0].ParameterType == vectorType,
-                "Narrow" or "Shuffle" => pars[0].ParameterType == vectorType && pars[1].ParameterType == vectorType,
+                "Narrow" or "NarrowWithSaturation" or "Shuffle" => pars[0].ParameterType == vectorType && pars[1].ParameterType == vectorType,
+                // A generic method (Add<T>) is closed over the lane type below, so any Vector128<> parameter fits.
+                // A concrete overload (ConvertToSingle has one for int and one for uint) must match the lane type
+                // exactly, otherwise whichever overload reflection lists first is used for every lane type.
                 _ => pars.Select(p => p.ParameterType).All(pt =>
                     isGeneric
                         ? pt.IsPointer || pt.IsByRef
                         || pt.IsGenericType && pt.GetGenericTypeDefinition() == typeof(Vector128<>)
+                           && (m.IsGenericMethodDefinition || pt == vectorType)
                         : pt == parType),
             };
         });
@@ -1831,6 +1943,8 @@ internal static class SimdOpCodeExtensions
                 return typeof(uint);
             case "min_s":
             case "max_s":
+            case "add_sat_s":
+            case "sub_sat_s":
                 return laneType switch
                 {
                     "i8x16" => typeof(sbyte),
@@ -1885,6 +1999,20 @@ internal static class SimdOpCodeExtensions
                 return typeof(uint);
             case "trunc_sat_f32x4_s":
             case "trunc_sat_f32x4_u":
+                return typeof(float);
+            case "load8x8_s":
+                return typeof(sbyte);
+            case "load8x8_u":
+                return typeof(byte);
+            case "load16x4_s":
+                return typeof(short);
+            case "load16x4_u":
+                return typeof(ushort);
+            case "load32x2_s":
+                return typeof(int);
+            case "load32x2_u":
+                return typeof(uint);
+            case "promote_low_f32x4":
                 return typeof(float);
         }
         return !opName.EndsWith("_s", StringComparison.InvariantCulture)

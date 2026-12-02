@@ -589,7 +589,6 @@ public class CompilerTests
     /// <summary>
     /// Tests the compiler when a data section is used with insufficient minimum memory.
     /// </summary>
-    [Ignore("There was off-by-one error in the memory access code, but now this scenario breaks; TODO: fix this")] 
     [TestMethod]
     public void Compiler_DataMemoryMinimumTooSmall()
     {
@@ -612,7 +611,8 @@ public class CompilerTests
         });
 
         var x = Assert.ThrowsException<MemoryAccessOutOfRangeException>(() => module.ToInstance<dynamic>());
-        Assert.AreEqual(1u, x.Offset);
+        // The check is made against the last byte the segment writes: the single byte at address 0.
+        Assert.AreEqual(0u, x.Offset);
         Assert.AreEqual(1u, x.Length);
     }
 

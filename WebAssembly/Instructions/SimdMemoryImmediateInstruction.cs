@@ -1,6 +1,6 @@
 using System;
-using System.Reflection.Emit;
-using WebAssembly.Runtime.Compilation;
+using System.Numerics;
+using WebAssembly.Runtime;
 using static WebAssembly.Instructions.MemoryImmediateInstruction;
 
 namespace WebAssembly.Instructions;
@@ -26,8 +26,25 @@ public abstract class SimdMemoryImmediateInstruction : SimdInstruction, IEquatab
 
     private protected SimdMemoryImmediateInstruction(Reader reader)
     {
-        Flags = (Options)reader.ReadVarUInt32();
+        Flags = ReadFlags(reader);
         Offset = reader.ReadVarUInt32();
+    }
+
+    /// <summary>
+    /// Reads the alignment immediate that every SIMD memory instruction starts with.
+    /// </summary>
+    /// <exception cref="ModuleLoadException">The instruction addresses a memory other than the first one.</exception>
+    internal static Options ReadFlags(Reader reader)
+    {
+        var offset = reader.Offset;
+        var flags = (Options)reader.ReadVarUInt32();
+
+        // Bit 6 announces that a memory index follows (the multi-memory proposal).  Carrying on as if it were absent
+        // would shift every remaining immediate by one byte and misread the rest of the function.
+        if (((uint)flags & 0x40) != 0)
+            throw new ModuleLoadException("Memory instructions with a memory index (multiple memories) are not supported.", offset);
+
+        return flags;
     }
 
     internal sealed override void WriteTo(Writer writer)
@@ -38,6 +55,17 @@ public abstract class SimdMemoryImmediateInstruction : SimdInstruction, IEquatab
     }
 
     private protected abstract byte Size { get; }
+
+    /// <summary>
+    /// Rejects an alignment hint that is larger than the number of bytes the instruction accesses, as the specification requires.
+    /// </summary>
+    /// <exception cref="CompilerException">The alignment exceeds the natural alignment of the access.</exception>
+    private protected void ValidateAlignment()
+    {
+        // Flags carries log2(alignment), and the natural alignment of an access is its width in bytes.
+        if ((uint)Flags > (uint)BitOperations.Log2(Size))
+            throw new CompilerException($"Alignment of {SimdOpCode.ToNativeName()} must not be larger than natural ({Size} bytes).");
+    }
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) => this.Equals(obj as SimdMemoryImmediateInstruction);
