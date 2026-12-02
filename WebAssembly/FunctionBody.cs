@@ -69,8 +69,16 @@ public class FunctionBody : IEquatable<FunctionBody>
         var startingOffset = reader.Offset;
         var localCount = reader.ReadVarUInt32();
         var locals = this.Locals = new List<Local>(checked((int)localCount));
+        var totalLocals = 0ul;
         for (var i = 0; i < localCount; i++)
-            locals.Add(new Local(reader));
+        {
+            var local = new Local(reader);
+            locals.Add(local);
+            totalLocals += local.Count;
+        }
+
+        if (totalLocals > uint.MaxValue)
+            throw new ModuleLoadException($"Too many locals: {totalLocals}.", startingOffset);
 
         this.code = Instruction.Parse(reader).ToArray();
 

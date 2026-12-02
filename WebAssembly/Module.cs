@@ -227,6 +227,7 @@ public class Module
                 if (id != 0 && (Section)id < previousSection)
                     throw new ModuleLoadException($"Sections out of order; section {(Section)id} encounterd after {previousSection}.", preSectionOffset);
                 var payloadLength = reader.ReadVarUInt32();
+                var payloadOffset = reader.Offset;
 
                 switch ((Section)id)
                 {
@@ -351,6 +352,9 @@ public class Module
                     default:
                         throw new ModuleLoadException($"Unrecognized section type {id}.", preSectionOffset);
                 }
+
+                if (reader.Offset - payloadOffset != payloadLength)
+                    throw new ModuleLoadException($"Section {(Section)id} declares a size of {payloadLength} bytes but contains {reader.Offset - payloadOffset}.", payloadOffset);
 
                 previousSection = (Section)id;
             }

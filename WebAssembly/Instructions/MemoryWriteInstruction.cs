@@ -23,6 +23,7 @@ public abstract class MemoryWriteInstruction : MemoryImmediateInstruction
 
     internal sealed override void Compile(CompilationContext context)
     {
+        ValidateAlignment(this.OpCode.ToNativeName(), this.Flags, this.Size);
         context.PopStackNoReturn(this.OpCode, this.Type, WebAssemblyValueType.Int32);
 
         Int32Constant.Emit(context, (int)this.Offset);

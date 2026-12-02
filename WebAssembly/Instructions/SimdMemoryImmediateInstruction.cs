@@ -1,5 +1,4 @@
 using System;
-using System.Numerics;
 using WebAssembly.Runtime;
 using static WebAssembly.Instructions.MemoryImmediateInstruction;
 
@@ -48,12 +47,7 @@ public abstract class SimdMemoryImmediateInstruction : SimdInstruction, IEquatab
     /// Rejects an alignment hint that is larger than the number of bytes the instruction accesses, as the specification requires.
     /// </summary>
     /// <exception cref="CompilerException">The alignment exceeds the natural alignment of the access.</exception>
-    private protected void ValidateAlignment()
-    {
-        // Flags carries log2(alignment), and the natural alignment of an access is its width in bytes.
-        if ((uint)Flags > (uint)BitOperations.Log2(Size))
-            throw new CompilerException($"Alignment of {SimdOpCode.ToNativeName()} must not be larger than natural ({Size} bytes).");
-    }
+    private protected void ValidateAlignment() => MemoryImmediateInstruction.ValidateAlignment(SimdOpCode.ToNativeName(), Flags, Size);
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) => this.Equals(obj as SimdMemoryImmediateInstruction);

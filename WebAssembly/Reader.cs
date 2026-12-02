@@ -6,7 +6,8 @@ namespace WebAssembly;
 
 internal sealed class Reader : IDisposable
 {
-    private readonly UTF8Encoding utf8 = new(false, false);
+    // Names have to be well-formed UTF-8, so decoding throws instead of substituting replacement characters.
+    private readonly UTF8Encoding utf8 = new(false, true);
     private BinaryReader? reader;
 
     public Reader(Stream input)
@@ -26,7 +27,18 @@ internal sealed class Reader : IDisposable
         return result;
     }
 
-    public byte ReadVarUInt1() => (byte)(this.ReadVarUInt32() & 0b1);
+    /// <summary>
+    /// Reads a value that can only be 0 or 1, such as the mutability of a global.
+    /// </summary>
+    public byte ReadVarUInt1()
+    {
+        var initialOffset = this.Offset;
+        var value = this.ReadVarUInt32();
+        if (value > 1)
+            throw new ModuleLoadException($"Expected 0 or 1, found {value}.", initialOffset);
+
+        return (byte)value;
+    }
 
     public bool TryReadVarUInt7(out byte result)
     {
@@ -50,9 +62,19 @@ internal sealed class Reader : IDisposable
     {
         var result = 0u;
         var shift = 0;
+        var initialOffset = this.Offset;
         while (true)
         {
             uint value = this.ReadByte();
+            if (shift == 28)
+            {
+                // The fifth byte carries the last 4 of the 32 bits: it cannot be followed by another, nor use its other bits.
+                if ((value & 0x80) != 0)
+                    throw new ModuleLoadException("Invalid LEB128 sequence: integer representation too long.", initialOffset);
+                if ((value & 0x70) != 0)
+                    throw new ModuleLoadException("Invalid LEB128 sequence: integer too large.", initialOffset);
+            }
+
             result |= (value & 0x7F) << shift;
             if ((value & 0x80) == 0)
                 break;
@@ -80,6 +102,10 @@ internal sealed class Reader : IDisposable
         if ((current & 0x80) == 0x80)
             throw new ModuleLoadException("Invalid LEB128 sequence.", initialOffset);
 
+        // The fifth byte carries the last 4 of the 32 bits; the 3 bits above them have to repeat the sign.
+        if (count == 5 && (current & 0x78) is not 0 and not 0x78)
+            throw new ModuleLoadException("Invalid LEB128 sequence: integer too large.", initialOffset);
+
         if (((signBits >> 1) & result) != 0)
             result |= signBits;
 
@@ -104,6 +130,10 @@ internal sealed class Reader : IDisposable
         if ((current & 0x80) == 0x80)
             throw new ModuleLoadException("Invalid LEB128 sequence.", initialOffset);
 
+        // The tenth byte carries only the last of the 64 bits; the 6 bits above it have to repeat the sign.
+        if (count == 10 && (current & 0x7F) is not 0 and not 0x7F)
+            throw new ModuleLoadException("Invalid LEB128 sequence: integer too large.", initialOffset);
+
         if (((signBits >> 1) & result) != 0)
             result |= signBits;
 
@@ -126,14 +156,27 @@ internal sealed class Reader : IDisposable
 
     public string ReadString(uint length)
     {
+        var initialOffset = this.Offset;
         var bytes = this.ReadBytes(length);
-        return utf8.GetString(bytes, 0, bytes.Length);
+        try
+        {
+            return utf8.GetString(bytes, 0, bytes.Length);
+        }
+        catch (DecoderFallbackException x)
+        {
+            throw new ModuleLoadException("Invalid UTF-8 encoding.", initialOffset, x);
+        }
     }
 
     public byte[] ReadBytes(uint length)
     {
         var result = CheckedReader.ReadBytes(checked((int)length));
-        this.Offset += length;
+        this.Offset += result.Length;
+
+        // BinaryReader hands back whatever is left when the stream is shorter than requested instead of failing.
+        if (result.Length != length)
+            throw new EndOfStreamException();
+
         return result;
     }
 

@@ -23,6 +23,7 @@ public abstract class MemoryReadInstruction : MemoryImmediateInstruction
     
     internal sealed override void Compile(CompilationContext context)
     { 
+        ValidateAlignment(OpCode.ToNativeName(), Flags, Size);
         EmitMemoryAccessProlog(context, OpCode, MemoryIndex, Offset, Flags, Size);
 
         context.Emit(this.EmittedOpCode);

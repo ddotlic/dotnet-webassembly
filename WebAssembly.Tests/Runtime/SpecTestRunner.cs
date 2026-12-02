@@ -104,7 +104,10 @@ static class SpecTestRunner
             {
                 var methodSource = action.module == null ? methodsByName : moduleMethodsByName[action.module];
                 Assert.IsNotNull(methodSource, $"{command.line} has no method source.");
-                Assert.IsTrue(methodSource!.TryGetValue(NameCleaner.CleanName(action.field), out info!), $"{command.line} failed to look up method {action.field}");
+                // Functions are exported under a cleaned-up name; globals keep the name the module gave them.
+                Assert.IsTrue(
+                    methodSource!.TryGetValue(NameCleaner.CleanName(action.field), out info!) || methodSource.TryGetValue(action.field, out info!),
+                    $"{command.line} failed to look up method {action.field}");
                 host = methodSource.Host;
             }
 
@@ -308,6 +311,7 @@ static class SpecTestRunner
                             case "unknown global":
                             case "unknown memory":
                             case "unknown function":
+                            case "unknown function 0":
                             case "unknown table 0":
                             case "unknown local 2":
                                 try
@@ -446,8 +450,39 @@ static class SpecTestRunner
                             default:
                                 throw new AssertFailedException($"{command.line}: {assert.text} doesn't have a test procedure set up.");
                         }
-                    case AssertMalformed assert:
-                        continue; // Not writing a WAT parser.
+                    case AssertMalformed assert when assert.module_type == "binary":
+                        {
+                            // The binary is broken at the encoding level, so both parsers have to refuse it:
+                            // the one that builds the object model and the one that compiles.
+                            var malformed = Path.Combine(pathBase, assert.filename);
+
+                            // The object model is deliberately more tolerant in two ways that ModuleTests pins down:
+                            // it reads the 0xd pre-release version, and it reads each section on its own, so a module
+                            // whose function and code sections disagree still loads.  Only the compiler is held to those.
+                            if (assert.text is not ("unknown binary version" or "function and code section have inconsistent lengths"))
+                            {
+                                Assert.ThrowsException<ModuleLoadException>(
+                                    () => Module.ReadFromBinary(malformed),
+                                    $"{command.line}: {nameof(Module)}.{nameof(Module.ReadFromBinary)} accepted a module with \"{assert.text}\".");
+                            }
+
+                            Assert.ThrowsException<ModuleLoadException>(
+                                () =>
+                                {
+                                    try
+                                    {
+                                        Compile.FromBinary<TExports>(malformed);
+                                    }
+                                    catch (TargetInvocationException x) when (x.InnerException != null)
+                                    {
+                                        ExceptionDispatchInfo.Capture(x.InnerException).Throw();
+                                    }
+                                },
+                                $"{command.line}: {nameof(Compile)}.{nameof(Compile.FromBinary)} accepted a module with \"{assert.text}\".");
+                        }
+                        continue;
+                    case AssertMalformed:
+                        continue; // The module only exists as text; not writing a WAT parser.
                     case AssertExhaustion assert:
                         trapExpected = () =>
                         {

@@ -255,6 +255,7 @@ public static class Compile
 
         var importedFunctions = 0;
         var importedGlobals = 0;
+        var codeSectionFound = false;
         MethodInfo[]? internalFunctions = null;
         FieldBuilder? functionTable = null;
         GlobalInfo[]? globals = null;
@@ -269,6 +270,7 @@ public static class Compile
             if (id != 0 && (Section)id < previousSection)
                 throw new ModuleLoadException($"Sections out of order; section {(Section)id} encounterd after {previousSection}.", preSectionOffset);
             var payloadLength = reader.ReadVarUInt32();
+            var payloadOffset = reader.Offset;
 
             switch ((Section)id)
             {
@@ -493,6 +495,7 @@ public static class Compile
                     if (internalFunctions == null)
                         throw new InvalidOperationException($"Code section found but {nameof(internalFunctions)} is null");
                     SectionCode(reader, context, functionSignatures, internalFunctions, importedFunctions);
+                    codeSectionFound = true;
                     break;
 
                 case Section.Data:
@@ -505,9 +508,15 @@ public static class Compile
                     throw new ModuleLoadException($"Unrecognized section type {(Section)id}.", preSectionOffset);
             }
 
+            if (reader.Offset - payloadOffset != payloadLength)
+                throw new ModuleLoadException($"Section {(Section)id} declares a size of {payloadLength} bytes but contains {reader.Offset - payloadOffset}.", payloadOffset);
+
             preSectionOffset = reader.Offset;
             previousSection = (Section)id;
         }
+
+        if (!codeSectionFound && functionSignatures != null && functionSignatures.Length != importedFunctions)
+            throw new ModuleLoadException($"Function and code sections have inconsistent lengths: {functionSignatures.Length - importedFunctions} functions are declared but there is no code section.", reader.Offset);
 
         if (exportedFunctions != null && exportedFunctions.Length != 0)
         {
@@ -579,7 +588,7 @@ public static class Compile
         module.CreateGlobalFunctions();
         
         // NOTE: uncomment when you need to see the IL generated
-        // builder.Save("/Users/draza/Downloads/CompiledWebAssembly.dll");
+        // builder.Save("CompiledWebAssembly.dll");
         return instance.DeclaredConstructors.First();
     }
 
@@ -779,6 +788,29 @@ public static class Compile
                             .GetDeclaredMethod(nameof(Helpers.FindImport))!
                             .MakeGenericMethod(typeof(GlobalImport))
                             );
+
+                        if (!mutable)
+                        {
+                            // An immutable import only links against an immutable global.  The opposite mismatch
+                            // needs no check of its own: a missing setter fails the cast further down.
+                            var isImmutable = instanceConstructorIL.DefineLabel();
+                            instanceConstructorIL.Emit(OpCodes.Dup);
+                            instanceConstructorIL.Emit(OpCodes.Callvirt,
+                                typeof(GlobalImport)
+                                .GetTypeInfo()
+                                .GetDeclaredProperty(nameof(GlobalImport.Setter))!
+                                .GetMethod!);
+                            instanceConstructorIL.Emit(OpCodes.Brfalse, isImmutable);
+                            instanceConstructorIL.Emit(OpCodes.Ldstr, $"Import for {moduleName}::{fieldName} is mutable, but the module requires an immutable global.");
+                            instanceConstructorIL.Emit(OpCodes.Newobj, typeof(ImportException).GetTypeInfo().DeclaredConstructors.First(c =>
+                            {
+                                var parms = c.GetParameters();
+                                return parms.Length == 1 && parms[0].ParameterType == typeof(string);
+                            }));
+                            instanceConstructorIL.Emit(OpCodes.Throw);
+                            instanceConstructorIL.MarkLabel(isImmutable);
+                        }
+
                         instanceConstructorIL.Emit(OpCodes.Callvirt,
                             typeof(GlobalImport)
                             .GetTypeInfo()

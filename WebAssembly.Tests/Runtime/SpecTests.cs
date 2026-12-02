@@ -65,8 +65,7 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_align()
     {
-        static bool skip(uint line) => line <= 454 || (line >= 807 && line <= 811) || (line >= 828 && line <= 850);
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "align"), "align.json", skip);
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "align"), "align.json");
     }
 
     /// <summary>
@@ -75,7 +74,12 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_binary()
     {
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "binary"), "binary.json");
+        // These modules give memory.grow (143 to 221) and memory.size (241 to 315) something other than a single zero
+        // byte after the opcode.  That byte was reserved when this file was written, hence "zero flag expected", but the
+        // multi-memory proposal turned it into a LEB128 memory index: a padded zero is now a valid module, and an index
+        // of 1 names a memory that does not exist, which is an invalid module rather than a malformed one.
+        var skips = new HashSet<uint> { 143, 163, 183, 202, 221, 241, 260, 279, 297, 315 };
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "binary"), "binary.json", skips.Contains);
     }
 
     /// <summary>
@@ -116,10 +120,13 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_br_if()
     {
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "br_if"), "br_if.json",
-            line =>
-            (line >= 372 && line <= 478) // The JIT compiler encountered invalid IL code or an internal limitation.
-        );
+        // Each of these calls a function that the JIT refuses: "Common Language Runtime detected an invalid program."
+        var skips = new HashSet<uint>
+            {
+                372, 373, 374, 375, 405, 407, 408, 410, 412, 429, 430, 431, 434, 435, 438, 439, 440,
+                455, 457, 461, 464, 467, 468, 473, 474, 477, 478,
+            };
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "br_if"), "br_if.json", skips.Contains);
     }
 
     /// <summary>
@@ -155,7 +162,6 @@ public partial class SpecTests
             {
                 272, // Infinite loop
                 273, // Infinite loop
-                289, // IndexOutOfRangeException (expected to fail, but a better exception needed)
             };
         SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "call"), "call.json", skips.Contains);
     }
@@ -169,8 +175,7 @@ public partial class SpecTests
         SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "call_indirect"), "call_indirect.json",
             line =>
             line == 556 || // Infinite loop
-            (line >= 557 && line <= 589) || // No method source
-            line == 940 // unknown function 0 doesn't have a test procedure set up.
+            line == 557 // Infinite loop
         );
     }
 
@@ -223,18 +228,7 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_data()
     {
-        var skips = new HashSet<uint>
-            {
-                78, // MemoryAccessOutOfRangeException: Attempted to access 1 bytes of memory starting at offset 65536, which would have exceeded the allocated memory.
-                83, // MemoryAccessOutOfRangeException: Attempted to access 1 bytes of memory starting at offset 65536, which would have exceeded the allocated memory.
-                89, // MemoryAccessOutOfRangeException: Attempted to access 1 bytes of memory starting at offset 131072, which would have exceeded the allocated memory.
-                94, // Attempted to access 1 bytes of memory starting at offset 0, which would have exceeded the allocated memory.
-                103, // Attempted to access 1 bytes of memory starting at offset 0, which would have exceeded the allocated memory.
-                108, // Attempted to access 1 bytes of memory starting at offset 65536, which would have exceeded the allocated memory.
-                113, // Attempted to access 1 bytes of memory starting at offset 0, which would have exceeded the allocated memory.
-                122, // Attempted to access 1 bytes of memory starting at offset 0, which would have exceeded the allocated memory.
-            };
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "data"), "data.json", skips.Contains);
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "data"), "data.json");
     }
 
     /// <summary>
@@ -670,9 +664,6 @@ public partial class SpecTests
     {
         var skips = new HashSet<uint>
             {
-                48, // Registering Mg works now, but line 87 then needs global mutability checks on import (it only passes while Mg is missing).
-                50, //  Missing import for Mg::glob.
-                68, 69, 71, 72, 75, 77, 81, 83, // The given key '$Ng' was not present in the dictionary.
                 154, // Missing import for Mt::tab.
                 170, // The given key '$Ot' was not present in the dictionary.
                 172, 173, 175, // Not equal: -4 and 4
@@ -875,12 +866,7 @@ public partial class SpecTests
     [TestMethod]
     public void SpecTest_traps()
     {
-        var skips = new HashSet<uint>
-            {
-                83, // threw an unexpected exception of type InvalidProgramException.
-                91, // threw an unexpected exception of type InvalidProgramException.
-            };
-        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "traps"), "traps.json", skips.Contains);
+        SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "traps"), "traps.json");
     }
 
     /// <summary>
@@ -910,10 +896,6 @@ public partial class SpecTests
         var skips = new HashSet<uint>
             {
                 490, // should have thrown an exception but did not.
-                585, // should have thrown an exception but did not.
-                604, // should have thrown an exception but did not.
-                676, // should have thrown an exception but did not.
-                690, // should have thrown an exception but did not.
             };
 
         SpecTestRunner.Run(Path.Combine("Runtime", "SpecTestData", "unreached-invalid"), "unreached-invalid.json", skips.Contains);

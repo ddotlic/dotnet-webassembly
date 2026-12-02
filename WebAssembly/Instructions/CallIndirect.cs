@@ -46,7 +46,10 @@ public class CallIndirect : Instruction, IEquatable<CallIndirect>
     internal CallIndirect(Reader reader)
     {
         Type = reader.ReadVarUInt32();
-        Reserved = reader.ReadVarUInt1();
+
+        var preReservedOffset = reader.Offset;
+        if (reader.ReadVarUInt32() != 0)
+            throw new ModuleLoadException("The reserved value of call_indirect must be 0.", preReservedOffset);
     }
 
     internal sealed override void WriteTo(Writer writer)

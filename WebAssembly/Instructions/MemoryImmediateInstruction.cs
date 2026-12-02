@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using System.Numerics;
 using System.Reflection;
 using System.Reflection.Emit;
 using WebAssembly.Runtime;
@@ -152,6 +153,17 @@ public abstract class MemoryImmediateInstruction : Instruction, IEquatable<Memor
         16 => HelperMethod.RangeCheck128,
         _ => throw new InvalidOperationException(),// Shouldn't be possible.
     };
+
+    /// <summary>
+    /// Rejects an alignment hint that is larger than the number of bytes an instruction accesses, as the specification requires.
+    /// </summary>
+    /// <exception cref="CompilerException">The alignment exceeds the natural alignment of the access.</exception>
+    internal static void ValidateAlignment(string instruction, Options flags, byte size)
+    {
+        // Flags carries log2(alignment), and the natural alignment of an access is its width in bytes.
+        if ((uint)flags > (uint)BitOperations.Log2(size))
+            throw new CompilerException($"Alignment of {instruction} must not be larger than natural ({size} bytes).");
+    }
 
     internal static void EmitRangeCheck(CompilationContext context, uint memoryIndex, byte size)
     {
