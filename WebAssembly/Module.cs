@@ -146,6 +146,12 @@ public class Module
         set => this.elements = value ?? throw new ArgumentNullException(nameof(value));
     }
 
+    /// <summary>
+    /// Gets or sets the number of data segments that the data count section declares, or null if no such section is present.
+    /// The section is required for <see cref="Instructions.MemoryInit"/> and <see cref="Instructions.DataDrop"/>, and has to match the number of items in <see cref="Data"/>.
+    /// </summary>
+    public uint? DataCount { get; set; }
+
     [DebuggerBrowsable(DebuggerBrowsableState.Never)] //Wrapped by a property
     private IList<FunctionBody>? codes;
 
@@ -224,7 +230,7 @@ public class Module
             var preSectionOffset = reader.Offset;
             while (reader.TryReadVarUInt7(out var id)) //At points where TryRead is used, the stream can safely end.
             {
-                if (id != 0 && (Section)id < previousSection)
+                if (id != 0 && ((Section)id).Position() < previousSection.Position())
                     throw new ModuleLoadException($"Sections out of order; section {(Section)id} encounterd after {previousSection}.", preSectionOffset);
                 var payloadLength = reader.ReadVarUInt32();
                 var payloadOffset = reader.Offset;
@@ -349,6 +355,10 @@ public class Module
                         }
                         break;
 
+                    case Section.DataCount: //Number of data segments
+                        module.DataCount = reader.ReadVarUInt32();
+                        break;
+
                     default:
                         throw new ModuleLoadException($"Unrecognized section type {id}.", preSectionOffset);
                 }
@@ -431,7 +441,7 @@ public class Module
             var index = 0;
             foreach (var data in this.data)
             {
-                if (LastOpCodeIsNotEnd(data.InitializerExpression))
+                if (!data.IsPassive && LastOpCodeIsNotEnd(data.InitializerExpression))
                     throw new InvalidOperationException($"Data at index {index} has an initializer expression not terminated with OpCode.End.");
 
                 index++;
@@ -545,6 +555,15 @@ public class Module
             });
         }
         WriteCustomSection(buffer, writer, Section.Element, customSectionsByPrecedingSection);
+
+        if (this.DataCount != null)
+        {
+            WriteSection(buffer, writer, Section.DataCount, sectionWriter =>
+            {
+                sectionWriter.WriteVar(this.DataCount.GetValueOrDefault());
+            });
+        }
+        WriteCustomSection(buffer, writer, Section.DataCount, customSectionsByPrecedingSection);
 
         if (this.codes != null)
         {

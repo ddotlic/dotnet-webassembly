@@ -56,6 +56,30 @@ public enum MiscellaneousOpCode : byte
     /// </summary>
     [OpCodeCharacteristics("i64.trunc_sat_f64_u")]
     Int64TruncateSaturateFloat64Unsigned = 0x07,
+
+    /// <summary>
+    /// Copy a range of a data segment into linear memory.
+    /// </summary>
+    [OpCodeCharacteristics("memory.init")]
+    MemoryInit = 0x08,
+
+    /// <summary>
+    /// Discard the contents of a data segment.
+    /// </summary>
+    [OpCodeCharacteristics("data.drop")]
+    DataDrop = 0x09,
+
+    /// <summary>
+    /// Copy a range of linear memory to another range, which may overlap it or be in another linear memory.
+    /// </summary>
+    [OpCodeCharacteristics("memory.copy")]
+    MemoryCopy = 0x0a,
+
+    /// <summary>
+    /// Set every byte in a range of linear memory to a value.
+    /// </summary>
+    [OpCodeCharacteristics("memory.fill")]
+    MemoryFill = 0x0b,
 }
 
 static class MiscellaneousOpCodeExtensions

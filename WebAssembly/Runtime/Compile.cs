@@ -260,6 +260,7 @@ public static class Compile
         FieldBuilder? functionTable = null;
         GlobalInfo[]? globals = null;
         MethodInfo? startFunction = null;
+        var dataSegments = 0u;
         var delegateInvokersByTypeIndex = context.DelegateInvokersByTypeIndex;
         var delegateRemappersByType = context.DelegateRemappersByType;
         var emptyTypes = Type.EmptyTypes;
@@ -267,7 +268,7 @@ public static class Compile
         var preSectionOffset = reader.Offset;
         while (reader.TryReadVarUInt7(out var id)) //At points where TryRead is used, the stream can safely end.
         {
-            if (id != 0 && (Section)id < previousSection)
+            if (id != 0 && ((Section)id).Position() < previousSection.Position())
                 throw new ModuleLoadException($"Sections out of order; section {(Section)id} encounterd after {previousSection}.", preSectionOffset);
             var payloadLength = reader.ReadVarUInt32();
             var payloadOffset = reader.Offset;
@@ -507,9 +508,11 @@ public static class Compile
                     break;
 
                 case Section.Data:
-                    if (context.Memories.Count == 0)
-                        throw new ModuleLoadException("Data section cannot be used unless a memory section is defined.", preSectionOffset);
-                    SectionData(reader, context, instanceConstructorIL, exportsBuilder);
+                    dataSegments = SectionData(reader, context, instanceConstructorIL, exportsBuilder);
+                    break;
+
+                case Section.DataCount:
+                    context.DataCount = reader.ReadVarUInt32();
                     break;
 
                 default:
@@ -525,6 +528,9 @@ public static class Compile
 
         if (!codeSectionFound && functionSignatures != null && functionSignatures.Length != importedFunctions)
             throw new ModuleLoadException($"Function and code sections have inconsistent lengths: {functionSignatures.Length - importedFunctions} functions are declared but there is no code section.", reader.Offset);
+
+        if (context.DataCount is uint dataCount && dataCount != dataSegments)
+            throw new ModuleLoadException($"Data count section declares {dataCount} data segments but the data section has {dataSegments}.", preSectionOffset);
 
         if (exportedFunctions != null && exportedFunctions.Length != 0)
         {
@@ -1324,7 +1330,7 @@ public static class Compile
         }
     }
 
-    static void SectionData(Reader reader, CompilationContext context, ILGenerator instanceConstructorIL, TypeBuilder exportsBuilder)
+    static uint SectionData(Reader reader, CompilationContext context, ILGenerator instanceConstructorIL, TypeBuilder exportsBuilder)
     {
         var count = reader.ReadVarUInt32();
 
@@ -1341,8 +1347,32 @@ public static class Compile
         {
             var startingOffset = reader.Offset;
             var kind = reader.ReadVarUInt32();
-            if (kind is not 0 and not 2)
+            if (kind is not 0 and not 1 and not 2)
                 throw new ModuleLoadException($"Data segment kind of {kind} is not supported.", startingOffset);
+
+            if (kind == 1)
+            {
+                //A passive segment is not written to a memory.  Only instructions reach it, so one that none refers to
+                //is not kept, and neither is an empty one: the field that stays null stands for no bytes as well.
+                var passive = reader.ReadBytes(reader.ReadVarUInt32());
+                if (passive.Length == 0 || !context.DataSegments.TryGetValue((uint)i, out var segment))
+                    continue;
+
+                instanceConstructorIL.Emit(OpCodes.Ldarg_0);
+                instanceConstructorIL.Emit(OpCodes.Ldc_I4, passive.Length);
+                instanceConstructorIL.Emit(OpCodes.Newarr, typeof(byte));
+                instanceConstructorIL.Emit(OpCodes.Stfld, segment);
+
+                instanceConstructorIL.Emit(OpCodes.Ldarg_0);
+                instanceConstructorIL.Emit(OpCodes.Ldfld, segment);
+                instanceConstructorIL.Emit(OpCodes.Ldc_I4_0);
+                instanceConstructorIL.Emit(OpCodes.Ldelema, typeof(byte));
+                instanceConstructorIL.Emit(OpCodes.Ldsflda, DefineData(exportsBuilder, i, passive));
+                instanceConstructorIL.Emit(OpCodes.Ldc_I4, passive.Length);
+                instanceConstructorIL.Emit(OpCodes.Unaligned, (byte)1);
+                instanceConstructorIL.Emit(OpCodes.Cpblk);
+                continue;
+            }
 
             var index = kind == 0 ? 0 : reader.ReadVarUInt32(); // NOTE: index implicitly 0 for kind 0.
             if (index >= context.Memories.Count)
@@ -1389,10 +1419,7 @@ public static class Compile
             instanceConstructorIL.Emit(OpCodes.Call, context[HelperMethod.RangeCheck8, Instructions.MemoryImmediateInstruction.CreateRangeCheck]);
             instanceConstructorIL.Emit(OpCodes.Pop);
 
-            if (data.Length > 0x3f0000) //Limitation of DefineInitializedData, can be corrected by splitting the data.
-                throw new NotSupportedException($"Data segment {i} is length {data.Length}, exceeding the current implementation limit of 4128768.");
-
-            var field = exportsBuilder.DefineInitializedData($"☣ Data {i}", data, FieldAttributes.Assembly | FieldAttributes.InitOnly);
+            var field = DefineData(exportsBuilder, i, data);
 
             instanceConstructorIL.Emit(OpCodes.Ldarg_0);
             instanceConstructorIL.Emit(OpCodes.Ldfld, memory);
@@ -1407,6 +1434,16 @@ public static class Compile
 
             instanceConstructorIL.Emit(OpCodes.Cpblk);
         }
+
+        return count;
+    }
+
+    static FieldBuilder DefineData(TypeBuilder exportsBuilder, int index, byte[] data)
+    {
+        if (data.Length > 0x3f0000) //Limitation of DefineInitializedData, can be corrected by splitting the data.
+            throw new NotSupportedException($"Data segment {index} is length {data.Length}, exceeding the current implementation limit of 4128768.");
+
+        return exportsBuilder.DefineInitializedData($"☣ Data {index}", data, FieldAttributes.Assembly | FieldAttributes.InitOnly);
     }
 
     /// <summary>

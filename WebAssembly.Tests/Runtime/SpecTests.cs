@@ -23,15 +23,6 @@ public partial class SpecTests
     /// </summary>
     static readonly Dictionary<string, Func<uint, bool>> generatedTestSkips = new()
     {
-        // Every module of these files uses the bulk memory proposal (memory.copy, memory.fill, memory.init, data.drop
-        // and passive data segments), which is not implemented.
-        { "multi-memory_data_drop0", line => true },
-        { "multi-memory_memory-multi", line => true },
-        { "multi-memory_memory_copy0", line => true },
-        { "multi-memory_memory_copy1", line => true },
-        { "multi-memory_memory_fill0", line => true },
-        { "multi-memory_memory_init0", line => true },
-
         // Both files start with a module that defines and exports two tables, and all that follows links against it.
         // A module can only have one table.
         { "multi-memory_imports0", line => true },

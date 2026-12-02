@@ -111,6 +111,14 @@ internal sealed class CompilationContext(CompilerConfiguration configuration)
     // The fields holding the linear memories, by memory index: imported ones first, then those the module defines.
     public readonly List<FieldBuilder> Memories = [];
 
+    // The number of data segments as the data count section declares it.  Code is compiled before the data section is
+    // read, so this is all that is known about the segments when an instruction refers to one.
+    public uint? DataCount;
+
+    // The fields holding the bytes of the data segments that instructions refer to, by segment index.  The data section
+    // fills those of passive segments when an instance is created; a dropped or active segment is null.
+    public readonly Dictionary<uint, FieldBuilder> DataSegments = [];
+
     public WebAssemblyValueType[]? Locals;
 
     public readonly BlockStack Depth = new();
@@ -166,6 +174,20 @@ internal sealed class CompilationContext(CompilerConfiguration configuration)
 
         this.EmitLoadThis();
         this.Emit(OpCodes.Ldfld, this.Memories[(int)index]);
+    }
+
+    public FieldBuilder GetDataSegment(uint index)
+    {
+        if (this.DataCount is not uint count)
+            throw new CompilerException("Cannot use instructions that depend on a data segment when the data count section is not defined.");
+
+        if (index >= count)
+            throw new CompilerException($"Data segment index {index} is out of range, the module declares {count} data segments.");
+
+        if (!this.DataSegments.TryGetValue(index, out var segment))
+            this.DataSegments.Add(index, segment = this.CheckedExportsBuilder.DefineField($"☣ Data Segment {index}", typeof(byte[]), FieldAttributes.Private));
+
+        return segment;
     }
 
     public void Emit(ILOpCode opcode) => CheckedGenerator.Emit(opcode);

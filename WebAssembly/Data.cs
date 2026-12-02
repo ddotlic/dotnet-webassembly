@@ -20,6 +20,17 @@ public class Data
     /// </summary>
     private const uint HasMemoryIndex = 2;
 
+    /// <summary>
+    /// The leading value of a passive segment, which is followed by its bytes alone.
+    /// </summary>
+    private const uint Passive = 1;
+
+    /// <summary>
+    /// A passive segment is not written to a linear memory when the module is instantiated.  It is there for <see cref="Instructions.MemoryInit"/> to copy from, until <see cref="Instructions.DataDrop"/> discards it.
+    /// It has no memory and no offset: <see cref="Index"/> and <see cref="InitializerExpression"/> are not written, and are left at their defaults when read.
+    /// </summary>
+    public bool IsPassive { get; set; }
+
     [DebuggerBrowsable(DebuggerBrowsableState.Never)] //Wrapped by a property
     private IList<Instruction>? initializerExpression;
 
@@ -57,11 +68,16 @@ public class Data
     {
         var startingOffset = reader.Offset;
         var kind = reader.ReadVarUInt32();
-        if (kind is not 0 and not HasMemoryIndex)
+        if (kind is not 0 and not Passive and not HasMemoryIndex)
             throw new ModuleLoadException($"Data segment kind of {kind} is not supported.", startingOffset);
 
-        this.Index = kind == 0 ? 0 : reader.ReadVarUInt32();
-        this.initializerExpression = Instruction.ParseInitializerExpression(reader).ToList();
+        this.IsPassive = kind == Passive;
+        if (!this.IsPassive)
+        {
+            this.Index = kind == 0 ? 0 : reader.ReadVarUInt32();
+            this.initializerExpression = Instruction.ParseInitializerExpression(reader).ToList();
+        }
+
         this.rawData = reader.ReadBytes(reader.ReadVarUInt32());
     }
 
@@ -73,13 +89,20 @@ public class Data
 
     internal void WriteTo(Writer writer)
     {
-        // For the first memory, the index of 0 written below is at once the leading value that says none follows.
-        if (this.Index != 0)
-            writer.WriteVar(HasMemoryIndex);
+        if (this.IsPassive)
+        {
+            writer.WriteVar(Passive);
+        }
+        else
+        {
+            // For the first memory, the index of 0 written below is at once the leading value that says none follows.
+            if (this.Index != 0)
+                writer.WriteVar(HasMemoryIndex);
 
-        writer.WriteVar(this.Index);
-        foreach (var instruction in this.InitializerExpression)
-            instruction.WriteTo(writer);
+            writer.WriteVar(this.Index);
+            foreach (var instruction in this.InitializerExpression)
+                instruction.WriteTo(writer);
+        }
 
         writer.WriteVar((uint)this.RawData.Count);
         if (this.RawData is byte[] bytes)

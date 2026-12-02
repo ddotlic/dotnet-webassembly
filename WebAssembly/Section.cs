@@ -52,10 +52,22 @@ public enum Section : byte
     /// <summary>
     /// Data segments.
     /// </summary>
-    Data
+    Data,
+    /// <summary>
+    /// The number of data segments, declared ahead of the code that refers to them.
+    /// </summary>
+    DataCount
 }
 
 static class SectionExtensions
 {
-    public static bool IsValid(this Section section) => section <= Section.Data;
+    public static bool IsValid(this Section section) => section <= Section.DataCount;
+
+    /// <summary>
+    /// The place of a section in the order that the sections of a module have to keep.  It follows the identifiers, except that
+    /// the data count section, which was added later and so has the highest one, belongs between the element and code sections.
+    /// </summary>
+    public static int Position(this Section section) => section == Section.DataCount
+        ? (int)Section.Element * 2 + 1
+        : (int)section * 2;
 }

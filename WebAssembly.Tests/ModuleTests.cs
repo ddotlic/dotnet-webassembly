@@ -282,5 +282,79 @@ public class ModuleTests
         Assert.ThrowsException<InvalidOperationException>(() => new Module { Elements = [new Element()] }.WriteToBinaryNoOutput());
         Assert.ThrowsException<InvalidOperationException>(() => new Module { Codes = [new FunctionBody()] }.WriteToBinaryNoOutput());
         Assert.ThrowsException<InvalidOperationException>(() => new Module { Data = [new Data()] }.WriteToBinaryNoOutput());
+
+        //A passive segment has no initializer expression, so there is nothing to terminate.
+        new Module { Data = [new Data { IsPassive = true }] }.WriteToBinaryNoOutput();
+    }
+
+    /// <summary>
+    /// Ensures that the data count section is written in front of the code section, which the order of the section
+    /// identifiers does not suggest, and that it is read from there.
+    /// </summary>
+    [TestMethod]
+    public void Module_DataCountRoundTrip()
+    {
+        static byte[] ToBinary(Module module)
+        {
+            using var memory = new MemoryStream();
+            module.WriteToBinary(memory);
+            return memory.ToArray();
+        }
+
+        static Module WithFunction(uint? dataCount)
+        {
+            var module = new Module { DataCount = dataCount };
+            module.Types.Add(new WebAssemblyType());
+            module.Functions.Add(new Function());
+            module.Codes.Add(new FunctionBody(new Instructions.End()));
+            return module;
+        }
+
+        Assert.IsNull(new Module().DataCount);
+        Assert.IsNull(WithFunction(null).BinaryRoundTrip().DataCount);
+        Assert.AreEqual(0u, WithFunction(0).BinaryRoundTrip().DataCount);
+        Assert.AreEqual(300u, WithFunction(300).BinaryRoundTrip().DataCount);
+
+        //Preamble (8 bytes), type section (6 bytes) and function section (4 bytes) come first.
+        //Then [section 12, size, count] is followed by the code section: [section 10, size, count, body size, local count, end].
+        var withoutCount = ToBinary(WithFunction(null));
+        var withCount = ToBinary(WithFunction(300));
+        CollectionAssert.AreEqual(new byte[] { 0x0a, 0x04, 0x01, 0x02, 0x00, 0x0b }, withoutCount[18..]);
+        CollectionAssert.AreEqual(new byte[] { 0x0c, 0x02, 0xac, 0x02, 0x0a, 0x04, 0x01, 0x02, 0x00, 0x0b }, withCount[18..]);
+        CollectionAssert.AreEqual(withoutCount[..18], withCount[..18]);
+
+        //A custom section stays behind the data count section it followed.
+        var custom = WithFunction(1);
+        custom.CustomSections.Add(new CustomSection { Name = "Test", PrecedingSection = Section.DataCount });
+        var read = custom.BinaryRoundTrip();
+        Assert.AreEqual(1u, read.DataCount);
+        Assert.AreEqual(Section.DataCount, read.CustomSections.Single().PrecedingSection);
+        CollectionAssert.AreEqual(
+            new byte[] { 0x0c, 0x01, 0x01, 0x00, 0x05, 0x04, (byte)'T', (byte)'e', (byte)'s', (byte)'t', 0x0a },
+            ToBinary(custom)[18..29]);
+    }
+
+    /// <summary>
+    /// Ensures that the data count section is only accepted where it belongs, between the element and code sections.
+    /// </summary>
+    [TestMethod]
+    public void Module_DataCountSectionOrder()
+    {
+        static Module Read(params byte[] sections)
+        {
+            using var memory = new MemoryStream([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, .. sections]);
+            return Module.ReadFromBinary(memory);
+        }
+
+        //Sections of [identifier, size, count], all with a count of zero apart from the data count.
+        Assert.AreEqual(2u, Read(0x09, 0x01, 0x00, 0x0c, 0x01, 0x02, 0x0a, 0x01, 0x00, 0x0b, 0x01, 0x00).DataCount);
+        Assert.AreEqual(2u, Read(0x0c, 0x01, 0x02).DataCount);
+
+        //After the code section.
+        Assert.ThrowsException<ModuleLoadException>(() => Read(0x0a, 0x01, 0x00, 0x0c, 0x01, 0x02));
+        //After the data section.
+        Assert.ThrowsException<ModuleLoadException>(() => Read(0x0b, 0x01, 0x00, 0x0c, 0x01, 0x02));
+        //In front of the element section.
+        Assert.ThrowsException<ModuleLoadException>(() => Read(0x0c, 0x01, 0x02, 0x09, 0x01, 0x00));
     }
 }
